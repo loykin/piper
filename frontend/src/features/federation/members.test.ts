@@ -104,6 +104,6 @@ describe('memberConnectionStatus', () => {
 describe('memberSystemPath', () => {
   it('builds the Home path of a Member system route', () => {
     expect(memberSystemPath('member-local', '/settings')).toBe('/api/system/federation/members/member-local/settings')
-    expect(memberSystemPath('a/b', '/credentials')).toBe('/api/system/federation/members/a%2Fb/credentials')
+    expect(memberSystemPath('a/b', '/settings')).toBe('/api/system/federation/members/a%2Fb/settings')
   })
 })

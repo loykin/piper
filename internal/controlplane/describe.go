@@ -11,16 +11,14 @@ import (
 	"github.com/loykin/piper/internal/settings"
 )
 
-// Describe is what this Home was configured with and what its database and its
-// retention jobs say. Its Members answer for themselves (relaySystem).
+// Describe is what this Home was configured with and what its database
+// says. Its Members answer for themselves (relaySystem).
 func (p *App) Describe(ctx context.Context) settings.Sheet {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	out := p.cfg.Settings.Clone()
 	items, database := p.repos.Describe(ctx)
 	out.Add(settings.Database, items...).Health = &database
-	items, last := p.retention.Describe()
-	out.Add(settings.OldData, items...).Health = &last
 	return out
 }
 

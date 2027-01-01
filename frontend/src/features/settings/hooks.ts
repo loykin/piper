@@ -10,7 +10,7 @@ export const settingsKeys = {
 
 const live = {
   ...backgroundPolling(10000),
-  // A 4xx (not a system admin, an older Member) cannot be fixed by retrying.
+  // A 4xx (not a system admin) cannot be fixed by retrying.
   retry: (failureCount: number, error: Error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && failureCount < 1,
 }
 

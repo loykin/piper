@@ -135,9 +135,8 @@ type LogConfig struct {
 }
 
 type StorageConfig struct {
-	URL           string `mapstructure:"url" yaml:"url"`
-	Token         string `mapstructure:"token" yaml:"token"`
-	CredentialRef string `mapstructure:"credentialRef" yaml:"credentialRef"`
+	URL   string `mapstructure:"url" yaml:"url"`
+	Token string `mapstructure:"token" yaml:"token"`
 }
 
 type StatsConfig struct {
@@ -152,7 +151,9 @@ type StatsSpoolConfig struct {
 
 type StatsBackendConfig struct {
 	URL             string        `mapstructure:"url" yaml:"url"`
-	CredentialRef   string        `mapstructure:"credential_ref" yaml:"credential_ref"`
+	Username        string        `mapstructure:"username" yaml:"username"`
+	Password        string        `mapstructure:"password" yaml:"password"`
+	Token           string        `mapstructure:"token" yaml:"token"`
 	Retention       time.Duration `mapstructure:"retention" yaml:"retention"`
 	ManageRetention bool          `mapstructure:"manage_retention" yaml:"manage_retention"`
 }

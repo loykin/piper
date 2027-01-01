@@ -20,8 +20,8 @@ type influxBackend struct {
 	retention   time.Duration
 }
 
-func openInfluxDB(rawURL string, credential map[string]string, retention time.Duration, manage bool) (*influxBackend, error) {
-	h, parsed, err := newHTTPBackend(rawURL, credential)
+func openInfluxDB(rawURL string, login Login, retention time.Duration, manage bool) (*influxBackend, error) {
+	h, parsed, err := newHTTPBackend(rawURL, login)
 	if err != nil {
 		return nil, err
 	}
@@ -32,18 +32,15 @@ func openInfluxDB(rawURL string, credential map[string]string, retention time.Du
 		bucket = q.Get("bucket")
 	}
 	org := q.Get("org")
-	if org == "" {
-		org = credential["org"]
-	}
 	if bucket == "" || org == "" {
-		return nil, fmt.Errorf("InfluxDB stats URL requires bucket path and org query (or credential org)")
+		return nil, fmt.Errorf("InfluxDB stats URL requires bucket path and org query")
 	}
 	h.base.Path = ""
 	b := &influxBackend{http: h, org: org, bucket: bucket, retention: retention}
 	if manage {
-		orgID := credential["org_id"]
+		orgID := q.Get("org_id")
 		if orgID == "" {
-			return nil, fmt.Errorf("InfluxDB manage_retention requires org_id in credential_ref")
+			return nil, fmt.Errorf("InfluxDB manage_retention requires the org_id query")
 		}
 		rules := []map[string]any{}
 		if retention > 0 {

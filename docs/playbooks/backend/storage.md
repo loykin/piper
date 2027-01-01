@@ -13,8 +13,9 @@ Storage keys and what each workload may reach are defined in [the architecture o
   ([ADR 0009](../../decisions/0009-remove-the-legacy-storage-yaml-refusal.md)).
 - Supported `storage.url` schemes are `s3://`, `file://` and `http(s)://`
   (`storage.Open`, `internal/storage/helpers.go`); any other scheme fails at
-  startup. `storage.credentialRef` names a system credential of kind `s3`
-  and applies only to `s3://` (`injectStorageCredential`).
+  startup. The keys of an S3 store are in
+  that URL (`PIPER_STORAGE_URL`), or where the AWS SDK looks (`AWS_ACCESS_KEY_ID`,
+  the role of the host). Keys of a Member's own stores are never in the database.
 - The store is required. With no `storage.url`, it is a `LocalStore` at
   `OutputDir/store` (`resolveStorageURL`). `app.New` fails when
   `storage.Open` fails; there is no store-less mode and no
@@ -32,8 +33,7 @@ Storage keys and what each workload may reach are defined in [the architecture o
   storage config or dials a candidate one; `piper config validate` checks a
   config offline.
 - Ask the store, not its type: `HostFolder(key)` answers whether a folder is on
-  this host. Outside `internal/storage` only the place that puts a credential into
-  `storage.url` names a scheme (`injectStorageCredential`).
+  this host.
 - How a workload reaches the store is planned in one place,
   `internal/access` (the `planAccess` owner;
   [design §6](../../design/project-isolation.md#6-access-path-step-5)), as

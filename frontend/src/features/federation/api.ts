@@ -9,8 +9,7 @@ export async function listFederationMembers(query: ListQuery): Promise<Paged<Fed
 }
 
 /**
- * The Home's path for one Member's system routes (settings,
- * system credentials), which the Home relays to that Member.
+ * The Home's path for one Member's system routes (settings), which the Home relays to that Member.
  * `path` starts with '/'.
  */
 export function memberSystemPath(memberId: string, path: string): string {

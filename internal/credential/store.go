@@ -33,8 +33,8 @@ const (
 )
 
 // InUseChecker reports whether (projectID, name) is still referenced by
-// something outside this store's own records — e.g. the server's live or
-// pending storage.CredentialRef — that Delete alone can't see, since this
+// something outside this store's own records — e.g. an
+// MLflow integration — that Delete alone can't see, since this
 // package is generic and deliberately has no knowledge of any specific
 // consumer. A non-empty reason means "in use"; Delete refuses with
 // ErrInUse wrapping it. Register via Store.AddInUseChecker.
@@ -56,7 +56,7 @@ type Store struct {
 
 // AddInUseChecker registers an additional guard Delete consults before
 // removing a credential. Intended for the embedding application (e.g. Piper
-// wiring a check against its own storage.CredentialRef) — this package
+// wiring a check against its MLflow integrations) — this package
 // itself never calls it.
 func (s *Store) AddInUseChecker(c InUseChecker) {
 	s.inUseCheckers = append(s.inUseCheckers, c)
@@ -191,12 +191,6 @@ func (s *Store) Resolve(ctx context.Context, projectID, name string) (Value, err
 
 func (s *Store) ResolveGit(ctx context.Context, projectID, name, repoURL string) (Value, error) {
 	return s.resolve(ctx, projectID, name, string(KindGit), repoURL)
-}
-
-// ResolveS3 returns the decrypted values of an s3 credential (access_key_id,
-// secret_access_key, and optional session_token).
-func (s *Store) ResolveS3(ctx context.Context, projectID, name string) (Value, error) {
-	return s.resolve(ctx, projectID, name, string(KindS3), "")
 }
 
 // ResolveMlflow returns the decrypted values of an mlflow credential (token,
@@ -361,8 +355,8 @@ func (s *Store) normalizeCreate(projectID string, req CreateRequest) (*Metadata,
 	if req.Kind == "" {
 		req.Kind = KindGeneric
 	}
-	if req.Kind != KindGeneric && req.Kind != KindGit && req.Kind != KindS3 && req.Kind != KindSlack && req.Kind != KindWebhook && req.Kind != KindMlflow {
-		return nil, Value{}, fmt.Errorf("kind must be generic, git, s3, slack, webhook, or mlflow")
+	if req.Kind != KindGeneric && req.Kind != KindGit && req.Kind != KindSlack && req.Kind != KindWebhook && req.Kind != KindMlflow {
+		return nil, Value{}, fmt.Errorf("kind must be generic, git, slack, webhook, or mlflow")
 	}
 	if err := validateEndpoint(req.Kind, req.Endpoint); err != nil {
 		return nil, Value{}, err
@@ -391,10 +385,6 @@ func (s *Store) validateData(kind Kind, data map[string]string) error {
 	case KindGit:
 		if firstNonEmpty(data["token"], data["password"]) == "" {
 			return fmt.Errorf("git credential requires token or password")
-		}
-	case KindS3:
-		if data["access_key_id"] == "" || data["secret_access_key"] == "" {
-			return fmt.Errorf("s3 credential requires access_key_id and secret_access_key")
 		}
 	case KindSlack:
 		if data["webhook_url"] == "" {

@@ -20,8 +20,8 @@ type clickhouseBackend struct {
 	database, metricsTable string
 }
 
-func openClickHouse(rawURL string, credential map[string]string, retention time.Duration, manage bool) (*clickhouseBackend, error) {
-	h, parsed, err := newHTTPBackend(rawURL, credential)
+func openClickHouse(rawURL string, login Login, retention time.Duration, manage bool) (*clickhouseBackend, error) {
+	h, parsed, err := newHTTPBackend(rawURL, login)
 	if err != nil {
 		return nil, err
 	}

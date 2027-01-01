@@ -2,7 +2,7 @@ import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { useNavigate } from '@/lib/router'
 import { useProjectId } from '@/features/projects/context'
 import { CredentialForm } from '@/features/credentials/components/CredentialForm'
-import { PROJECT_CREDENTIAL_KINDS } from '@/features/credentials/kinds'
+import { CREDENTIAL_KINDS } from '@/features/credentials/kinds'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { createCopy } from '@/lib/copy'
 
@@ -23,7 +23,7 @@ export default function CredentialCreatePage() {
         description="Stored values are write-only — the API never returns them again."
       >
         <CredentialForm
-          kinds={PROJECT_CREDENTIAL_KINDS}
+          kinds={CREDENTIAL_KINDS}
           onCreated={() => void navigate(listPath)}
           onCancel={() => void navigate(listPath)}
         />

@@ -52,14 +52,12 @@ type Space struct {
 	Bytes int64
 	// Free is the part of it that deleted rows left.
 	Free int64
-	// Kept is why Free is not given back to the disk; nil when it is.
-	Kept error
 }
 
 // Space of a PostgreSQL database has only its size: the server reuses what is
 // free itself.
 func (r Conn) Space(ctx context.Context) (Space, error) {
-	out := Space{Kept: r.keepsSpace}
+	var out Space
 	err := r.executor.Run(ctx, PrimarySource, func(ctx context.Context, db *sqlx.DB) error {
 		if r.driver == "postgres" {
 			return db.GetContext(ctx, &out.Bytes, `SELECT pg_database_size(current_database())`)

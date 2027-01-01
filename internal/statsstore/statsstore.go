@@ -67,10 +67,8 @@ type MetricBackend interface {
 	PurgeRunMetrics(ctx context.Context, projectID string, runIDs []string) error
 }
 
-// Capabilities is what the configured metric backend supports.
+// Capabilities says which metric backend is configured.
 type Capabilities struct {
-	TimeRange       bool
-	MetricKeyFilter bool
 	// MetricsBackend names the backend that serves metrics: "sqlite" or
 	// "postgres" for the built-in database, or the external backend's scheme
 	// ("elasticsearch", "clickhouse", "influxdb") when stats.metrics.url is

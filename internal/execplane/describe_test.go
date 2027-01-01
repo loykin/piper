@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/loykin/piper/internal/project"
-	"github.com/loykin/piper/internal/rundelete"
 	"github.com/loykin/piper/internal/settings"
 )
 
@@ -64,17 +63,15 @@ func TestDescribeBuiltIn(t *testing.T) {
 	outputDir := t.TempDir()
 	p := newTestPiper(t, Config{OutputDir: outputDir})
 	health, values, _ := describe(t, p)
-	for _, title := range []string{settings.ArtifactStore, settings.Metrics, settings.Database, settings.OldData} {
+	for _, title := range []string{settings.ArtifactStore, settings.Metrics, settings.Database} {
 		if health[title] != (settings.Health{State: settings.Healthy}) {
 			t.Errorf("%s = %+v, want healthy", title, health[title])
 		}
 	}
 	for label, want := range map[string]string{
-		"Artifact Store/Folder":                    filepath.Join(outputDir, "store"),
-		"Metrics/Kept In":                          "SQLite, in the database",
-		"Database/Kind":                            "SQLite",
-		"Database/Space of Deleted Rows":           "Returned to the disk after each pass",
-		"Old Data/Projects With Their Own Periods": "0",
+		"Artifact Store/Folder": filepath.Join(outputDir, "store"),
+		"Metrics/Kept In":       "SQLite, in the database",
+		"Database/Kind":         "SQLite",
 	} {
 		if values[label] != want {
 			t.Errorf("%s = %q, want %q", label, values[label], want)
@@ -82,14 +79,6 @@ func TestDescribeBuiltIn(t *testing.T) {
 	}
 	if values["Database/Size"] == "" || values["Artifact Store/Free on Disk"] == "" {
 		t.Errorf("no sizes: %v", values)
-	}
-	p.retention.Run(t.Context())
-	days := 3
-	if err := p.runDeleter.Set(t.Context(), project.DefaultID, rundelete.Setting{RunDays: &days}); err != nil {
-		t.Fatal(err)
-	}
-	if _, values, _ = describe(t, p); values["Old Data/Deleted Then"] != "Nothing was due" || values["Old Data/Projects With Their Own Periods"] != "1" {
-		t.Errorf("after a pass: %v", values)
 	}
 }
 
@@ -101,7 +90,7 @@ func TestDescribeJoinsTheConfigFile(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Settings: file})
 	for range 2 { // asking changes nothing
 		sheet := p.Describe(t.Context())
-		if len(sheet.Sections) != 5 || sheet.Sections[0].Items[0].Label != "Store" || sheet.Sections[0].Items[1].Label != "Kind" {
+		if len(sheet.Sections) != 4 || sheet.Sections[0].Items[0].Label != "Store" || sheet.Sections[0].Items[1].Label != "Kind" {
 			t.Fatalf("sheet = %+v", sheet)
 		}
 	}
@@ -127,20 +116,6 @@ func TestDescribeBrokenS3IsUnreachable(t *testing.T) {
 		if strings.Contains(body, secret) {
 			t.Fatalf("settings leak %q: %s", secret, body)
 		}
-	}
-}
-
-func TestDescribeDegradedMetrics(t *testing.T) {
-	p := newTestPiper(t, Config{
-		OutputDir: t.TempDir(),
-		Stats: StatsConfig{
-			Spool:   StatsSpoolConfig{MaxBytes: 1 << 20},
-			Metrics: StatsBackendConfig{URL: "elasticsearch://unreachable.invalid/piper", CredentialRef: "missing-cred"},
-		},
-	})
-	health, _, _ := describe(t, p)
-	if h := health[settings.Metrics]; h.State != settings.Degraded || h.Message == "" {
-		t.Fatalf("metrics = %+v, want degraded with a message", h)
 	}
 }
 

@@ -1,31 +1,26 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import { DataBodyTemplate, FormField, PageTopBar } from '@loykin/designkit'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useSystemCredentials } from '@/features/credentials/hooks'
 import { MemberSelect } from '@/features/federation/components/MemberSelect'
 import { useMemberChoices } from '@/features/federation/hooks'
 import { memberUnavailableReason } from '@/features/federation/members'
 import { SettingsSections } from '@/features/settings/components/SettingsSections'
-import { StorageCredentialsSection } from '@/features/settings/components/StorageCredentialsSection'
 import { useHomeSettings, useMemberSettings } from '@/features/settings/hooks'
 import type { SettingsSheet } from '@/features/settings/types'
-import { ApiError } from '@/lib/api'
 import { useSearchParams } from '@/lib/router'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 
 function Loading({ query }: { query: UseQueryResult<SettingsSheet> }) {
-  const older = query.error instanceof ApiError && query.error.status === 404
   return (
     <DataBodyTemplate.Group layout="stacked">
-      {older ? <p className="text-sm text-muted-foreground">This Member runs an older version of Piper, which does not tell its settings.</p>
-        : query.isError ? <QueryErrorNotice message="Failed to load settings" error={query.error} onRetry={() => void query.refetch()} />
-          : <p className="text-sm text-muted-foreground">Loading…</p>}
+      {query.isError ? <QueryErrorNotice message="Failed to load settings" error={query.error} onRetry={() => void query.refetch()} />
+        : <p className="text-sm text-muted-foreground">Loading…</p>}
     </DataBodyTemplate.Group>
   )
 }
 
-/** The settings of the Member in ?member=, by default the Local Member, and the credentials of its store. */
+/** The settings of the Member in ?member=, by default the Local Member. */
 function MemberSettings() {
   const [searchParams, setSearchParams] = useSearchParams()
   const choices = useMemberChoices()
@@ -35,8 +30,6 @@ function MemberSettings() {
   const unavailable = choices.blockedReason || memberUnavailableReason(choices, memberId)
   const readMemberId = choices.isLoading || unavailable ? '' : memberId
   const query = useMemberSettings(readMemberId)
-  const credentials = useSystemCredentials(readMemberId)
-  const used = query.data?.sections.flatMap(section => section.items).find(item => item.key === 'storage.credentialRef' && !item.default)?.value ?? ''
 
   return (
     <>
@@ -48,11 +41,6 @@ function MemberSettings() {
         </FormField>
       </DataBodyTemplate.Group>
       {readMemberId && (query.data ? <SettingsSections sections={query.data.sections} /> : <Loading query={query} />)}
-      {readMemberId && (
-        <StorageCredentialsSection key={readMemberId} memberId={readMemberId} credentialRef={used}
-          credentials={(credentials.data?.items ?? []).filter(c => c.kind === 's3')}
-          loadError={credentials.error} onRetry={() => void credentials.refetch()} />
-      )}
     </>
   )
 }
@@ -63,7 +51,7 @@ function HomeSettings() {
 }
 
 // Each installation tells what it runs with; the Home keeps no copy of a
-// Member's. Only the credentials of a store can be changed here.
+// Member's.
 export default function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const tab = searchParams.get('tab') === 'home' ? 'home' : 'members'

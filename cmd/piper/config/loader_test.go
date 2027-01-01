@@ -318,24 +318,6 @@ runtime:
 	}
 }
 
-// A key that was replaced names the one to set instead, in the file and in the
-// environment, where it would otherwise do nothing without a word.
-func TestReplacedKeysNameTheNewOne(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "piper.yaml")
-	if err := os.WriteFile(path, []byte("version: 4\nserver:\n  retention:\n    notebook_history_ttl: 24h\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	l := NewLoader()
-	l.SetConfigFile(path)
-	if _, err := l.Load(); err == nil || !strings.Contains(err.Error(), "record_ttl") {
-		t.Errorf("file: %v", err)
-	}
-	t.Setenv("PIPER_SERVER_RETENTION_SERVICE_HISTORY_TTL", "24h")
-	if _, err := NewLoader().Load(); err == nil || !strings.Contains(err.Error(), "record_ttl") {
-		t.Errorf("environment: %v", err)
-	}
-}
-
 func TestRetentionDefaultsAndRange(t *testing.T) {
 	c := Defaults()
 	if c.Server.Retention != (RetentionConfig{RecordTTL: 90 * 24 * time.Hour, AuditTTL: 365 * 24 * time.Hour}) {

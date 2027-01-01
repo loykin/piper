@@ -201,28 +201,17 @@ func Deletion(t *testing.T, repos *execstore.Repos) {
 	mark("del-d", run.Due{Runs: now}, 10, 1)
 	want("del-d", "a1:run a2: a3:run b1: k1:run")
 
-	// What a project says about its runs, and what the last pass did, are one row
-	// that neither of the two writes takes from the other.
-	if s, last, err := repos.RetentionOf(ctx, "del-d"); err != nil || last != nil || s != (rundelete.Setting{}) {
-		t.Errorf("no row: %+v, %+v, %v", s, last, err)
+	if s, err := repos.RetentionOf(ctx, "del-d"); err != nil || s != (rundelete.Setting{}) {
+		t.Errorf("no row: %+v, %v", s, err)
 	}
 	never, week := 0, 7
-	at := now.Truncate(time.Second)
-	must(repos.SetDeleted(ctx, "del-d", rundelete.Deleted{At: at, Files: 3, Runs: 2, Failed: true}))
-	must(repos.SetRetention(ctx, "del-d", rundelete.Setting{FilesDays: &week, RunDays: &never, UpdatedBy: "u", UpdatedAt: &at}))
-	s, last, err := repos.RetentionOf(ctx, "del-d")
-	if err != nil || *s.FilesDays != 7 || *s.RunDays != 0 || s.UpdatedBy != "u" || !s.UpdatedAt.Equal(at) || last == nil || !last.At.Equal(at) || last.Files != 3 || last.Runs != 2 || !last.Failed {
-		t.Errorf("row: %+v, %+v, %v", s, last, err)
+	must(repos.SetRetention(ctx, "del-d", rundelete.Setting{FilesDays: &week, RunDays: &never}))
+	if s, err := repos.RetentionOf(ctx, "del-d"); err != nil || *s.FilesDays != 7 || *s.RunDays != 0 {
+		t.Errorf("row: %+v, %v", s, err)
 	}
-	own, err := repos.OwnRetention(ctx)
-	must(err)
-	must(repos.SetRetention(ctx, "del-d", rundelete.Setting{UpdatedAt: &at}))
-	if after, err := repos.OwnRetention(ctx); err != nil || own-after != 1 {
-		t.Errorf("projects with their own periods: %d, then %d, %v; want one fewer", own, after, err)
-	}
-	must(repos.SetDeleted(ctx, "del-d", rundelete.Deleted{At: at}))
-	if s, last, err = repos.RetentionOf(ctx, "del-d"); err != nil || s.FilesDays != nil || s.RunDays != nil || last.Failed || last.Files != 0 {
-		t.Errorf("row after a second write: %+v, %+v, %v", s, last, err)
+	must(repos.SetRetention(ctx, "del-d", rundelete.Setting{}))
+	if s, err := repos.RetentionOf(ctx, "del-d"); err != nil || s != (rundelete.Setting{}) {
+		t.Errorf("row after a second write: %+v, %v", s, err)
 	}
 	// The count says what a mark would do, and why the others stay.
 	project(t, repos, "del-e")

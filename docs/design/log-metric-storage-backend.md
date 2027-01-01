@@ -132,7 +132,7 @@ requires `SpoolDir` and wraps the resolved backend(s) in a `spooledBackend`
 adapter construction:
 
 - Rejects userinfo in the URL (`elasticsearch://user:pass@host/...`) —
-  credentials must go through `credential_ref`, never the URL string, so a
+  a password goes in `stats.metrics.password` or `token`, never the URL string, so a
   URL can be logged or displayed without redaction logic.
 - Rejects query parameters whose key contains `token`, `password`, `secret`,
   or `api_key` — same reasoning, applied to query strings.
@@ -183,12 +183,11 @@ stats:
     max_bytes: 1073741824
   logs:
     url: "elasticsearch://es-host:9200/piper"
-    credential_ref: "stats-elasticsearch"
     retention: 720h
     manage_retention: true
   metrics:
     url: "clickhouse://ch-host:8123/piper"
-    credential_ref: "stats-clickhouse"
+    username: "piper"   # the password in PIPER_STATS_METRICS_PASSWORD
     retention: 720h
     manage_retention: true
 ```
@@ -198,16 +197,12 @@ stats:
   InfluxDB), or both can point at the same backend, or either/both can stay
   empty and fall back to the primary database. This is not tied to
   the `server.db` plane drivers in any way.
-- `credential_ref` names a **system-project** generic credential (created
-  via `POST /api/system/federation/members/{m}/credentials`, resolved through
-  `credentialStore.Resolve(ctx, project.SystemID, ref)` in `piper.go`) whose
-  key/value pairs become the adapter's auth material: `token` (bearer/API
-  key), `username`/`password` (basic auth), or backend-specific keys like
-  InfluxDB's `org`/`org_id`. If the credential cannot be resolved when
-  `app.New` runs `statsstore.Open`, the server starts with statistics
-  degraded (writes land in the primary database, and the failure shows in
-  the capabilities/health API). The operator creates the credential through
-  `POST /api/system/federation/members/{m}/credentials` and restarts.
+- The login is in the config: `username` and `password` (basic auth) or `token`
+  (bearer or API key), usually from the environment
+  (`PIPER_STATS_METRICS_PASSWORD`, `PIPER_STATS_METRICS_TOKEN`). `org` and
+  `org_id` of InfluxDB are in the URL's query. It first was a credential in the
+  database (`credential_ref`), which had to exist before the server that needed
+  it could start.
 - Retention (`retention`, `manage_retention`) is per-backend, not global —
   see §7.
 - When both `stats.logs.url` and `stats.metrics.url` are empty (the
@@ -537,7 +532,7 @@ aspirational.
   config-file-only, like `storage:`. The Backends page (system admins,
   per Member) shows which backend serves logs and metrics, its capabilities
   and its health; there is no page to choose a backend, set a URL, or
-  change `credential_ref` or retention.
+  change the login or retention.
 - **Elasticsearch retention is index-scoped, not row-scoped** (§7.1,
   confirmed live in §8.4) — worth calling out again here because it's easy
   to assume "retention: 24h" means per-row aging the way it does for

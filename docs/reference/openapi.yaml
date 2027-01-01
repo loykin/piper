@@ -1889,93 +1889,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SettingsSheet" }
-  /api/system/federation/members/{member_id}/credentials:
-    parameters:
-      - $ref: "#/components/parameters/MemberID"
-    get:
-      description: System admin only. Relayed to Member {member_id}. System-scoped credentials (e.g. the artifact-storage s3 credential).
-      parameters:
-        - $ref: "#/components/parameters/Limit"
-        - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Search"
-        - $ref: "#/components/parameters/Sort"
-      responses:
-        "200":
-          description: Credential metadata. Secret values are never returned.
-          headers:
-            X-Total-Count: { $ref: "#/components/headers/TotalCount" }
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/Credential" }
-    post:
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/CreateCredentialRequest" }
-      responses:
-        "201":
-          description: Created credential metadata.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Credential" }
-  /api/system/federation/members/{member_id}/credentials/{name}:
-    parameters:
-      - $ref: "#/components/parameters/MemberID"
-      - $ref: "#/components/parameters/CredentialName"
-    get:
-      responses:
-        "200":
-          description: Credential metadata.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Credential" }
-    patch:
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/PatchCredentialRequest" }
-      responses:
-        "200":
-          description: Updated credential metadata.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Credential" }
-    delete:
-      responses:
-        "204":
-          description: Deleted.
-  /api/system/federation/members/{member_id}/credentials/{name}/rotate:
-    parameters:
-      - $ref: "#/components/parameters/MemberID"
-      - $ref: "#/components/parameters/CredentialName"
-    post:
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/RotateCredentialRequest" }
-      responses:
-        "204":
-          description: Rotated.
-  /api/system/federation/members/{member_id}/credentials/{name}/test:
-    parameters:
-      - $ref: "#/components/parameters/MemberID"
-      - $ref: "#/components/parameters/CredentialName"
-    post:
-      requestBody:
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/TestCredentialRequest" }
-      responses:
-        "200":
-          description: Test result.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/TestCredentialResult" }
   /api/system/federation/members:
     get:
       description: >-
@@ -2273,7 +2186,7 @@ paths:
       x-piper-role: viewer
       responses:
         "200":
-          description: When the runs of the project are deleted, and what the last pass that deleted something did.
+          description: When the runs of the project are deleted.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Retention" }
@@ -3130,13 +3043,10 @@ components:
         message: { type: string, description: The last failure, redacted; empty when healthy. }
     SettingsItem:
       type: object
-      required: [label, value, default]
+      required: [label, value]
       properties:
-        key: { type: string, description: The key of the config file to change; absent for a fact such as a size. }
         label: { type: string }
-        value: { type: string, description: "As it is shown. Of a secret only whether it is set, of an address no password." }
-        default: { type: boolean, description: Nobody set it. }
-        always: { type: boolean, description: "Worth seeing also as a default, such as when data is deleted." }
+        value: { type: string, description: "As it is shown. Never a secret; an address is without its password." }
     Upload:
       type: object
       description: A folder of the project's store under uploads/.
@@ -3287,7 +3197,7 @@ components:
       type: object
       properties:
         name: { type: string }
-        kind: { type: string, enum: [generic, git, s3, slack, webhook, mlflow] }
+        kind: { type: string, enum: [generic, git, slack, webhook, mlflow] }
         endpoint: { type: string }
         keys:
           type: array
@@ -3304,7 +3214,7 @@ components:
       required: [name, kind, data]
       properties:
         name: { type: string }
-        kind: { type: string, enum: [generic, git, s3, slack, webhook, mlflow] }
+        kind: { type: string, enum: [generic, git, slack, webhook, mlflow] }
         endpoint: { type: string }
         data:
           type: object
@@ -3809,8 +3719,6 @@ components:
       properties:
         files_days: { type: [integer, "null"] }
         run_days: { type: [integer, "null"] }
-        updated_by: { type: string }
-        updated_at: { type: string, format: date-time }
         installation:
           description: The periods of the installation that owns the project, 0 for never.
           type: object
@@ -3818,16 +3726,6 @@ components:
           properties:
             files_seconds: { type: integer, format: int64 }
             run_seconds: { type: integer, format: int64 }
-        last_deleted: { $ref: "#/components/schemas/RetentionPass" }
-    RetentionPass:
-      description: The last pass that deleted something of the project, or could not delete all that was due.
-      type: object
-      required: [at, files, runs, failed]
-      properties:
-        at: { type: string, format: date-time }
-        files: { type: integer, format: int64, description: Runs that lost only their files. }
-        runs: { type: integer, format: int64 }
-        failed: { type: boolean, description: Something due is still there. The next pass tries again; the server's log says why. }
     RetentionPreview:
       type: object
       required: [files, runs, kept]

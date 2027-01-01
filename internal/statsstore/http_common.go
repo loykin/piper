@@ -13,22 +13,27 @@ import (
 	"time"
 )
 
-type CredentialResolver func(context.Context, string) (map[string]string, error)
+// Login is how an external backend knows Piper: a token, or a name and a
+// password. A token with a space in it is the whole Authorization header, such
+// as "ApiKey …" of Elasticsearch.
+type Login struct {
+	Username, Password, Token string
+}
 
 type httpBackend struct {
 	base        *url.URL
 	client      *http.Client
-	credential  map[string]string
+	login       Login
 	tokenScheme string
 }
 
-func newHTTPBackend(rawURL string, credential map[string]string) (*httpBackend, *url.URL, error) {
+func newHTTPBackend(rawURL string, login Login) (*httpBackend, *url.URL, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Host == "" {
 		return nil, nil, fmt.Errorf("invalid statistics backend URL")
 	}
 	if u.User != nil {
-		return nil, nil, fmt.Errorf("statistics backend credentials must use credential_ref, not URL userinfo")
+		return nil, nil, fmt.Errorf("statistics backend URL must not contain a password")
 	}
 	transportScheme := "http"
 	if strings.HasSuffix(u.Scheme, "+https") || u.Scheme == "https" {
@@ -38,7 +43,7 @@ func newHTTPBackend(rawURL string, credential map[string]string) (*httpBackend, 
 	base.Scheme = transportScheme
 	base.RawQuery = ""
 	base.Fragment = ""
-	return &httpBackend{base: &base, client: &http.Client{Timeout: 15 * time.Second}, credential: credential, tokenScheme: "Bearer"}, u, nil
+	return &httpBackend{base: &base, client: &http.Client{Timeout: 15 * time.Second}, login: login, tokenScheme: "Bearer"}, u, nil
 }
 
 func (h *httpBackend) request(ctx context.Context, method, path string, query url.Values, body []byte, contentType string) ([]byte, error) {
@@ -52,16 +57,14 @@ func (h *httpBackend) request(ctx context.Context, method, path string, query ur
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	if apiKey := h.credential["api_key"]; apiKey != "" {
-		req.Header.Set("Authorization", "ApiKey "+apiKey)
-	} else if token := h.credential["token"]; token != "" {
+	if token := h.login.Token; token != "" {
 		if strings.Contains(token, " ") {
 			req.Header.Set("Authorization", token)
 		} else {
 			req.Header.Set("Authorization", h.tokenScheme+" "+token)
 		}
-	} else if user := firstCredential(h.credential, "username", "user"); user != "" {
-		req.SetBasicAuth(user, h.credential["password"])
+	} else if h.login.Username != "" {
+		req.SetBasicAuth(h.login.Username, h.login.Password)
 	}
 	resp, err := h.client.Do(req)
 	if err != nil {
@@ -76,15 +79,6 @@ func (h *httpBackend) request(ctx context.Context, method, path string, query ur
 		return nil, errors.Join(ErrBackendUnavailable, fmt.Errorf("statistics backend returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data))))
 	}
 	return data, nil
-}
-
-func firstCredential(values map[string]string, keys ...string) string {
-	for _, key := range keys {
-		if values[key] != "" {
-			return values[key]
-		}
-	}
-	return ""
 }
 
 func jsonBody(value any) ([]byte, error) { return json.Marshal(value) }

@@ -95,7 +95,7 @@ both have a project `default`.
    kubectl -n piper logs job/piper-store-copy --tail=2
    ```
 
-4. Start the server. **Backends** shows `S3-compatible`, and **Files** the same
+4. Start the server. **Settings** shows `S3`, and **Files** the same
    folders as before.
 
    ```bash

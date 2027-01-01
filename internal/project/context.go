@@ -103,14 +103,3 @@ func Authorize(c *gin.Context, repo Repository, authorizer security.Authorizer, 
 	c.Request = c.Request.WithContext(ctx)
 	return true
 }
-
-// SystemContext injects the reserved system project into the request context
-// with admin role, so project-scoped handlers can serve system-scoped
-// resources. Callers MUST gate this behind a system-admin authorization check.
-func SystemContext() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		ctx := WithContext(c.Request.Context(), Context{ID: SystemID, Role: security.ProjectRoleAdmin})
-		c.Request = c.Request.WithContext(ctx)
-		c.Next()
-	}
-}

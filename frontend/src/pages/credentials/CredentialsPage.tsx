@@ -24,11 +24,11 @@ import { CreateButton } from '@/shared/components/CreateButton'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { ResourceList } from '@/shared/components/ResourceList'
 import { useListState } from '@/shared/hooks/useListState'
-import { KIND_LABELS, PROJECT_CREDENTIAL_KINDS } from '@/features/credentials/kinds'
+import { KIND_LABELS, CREDENTIAL_KINDS } from '@/features/credentials/kinds'
 
 const KINDS = [
   { value: 'all', label: 'All Kinds' },
-  ...PROJECT_CREDENTIAL_KINDS.map(kind => ({ value: kind, label: KIND_LABELS[kind] })),
+  ...CREDENTIAL_KINDS.map(kind => ({ value: kind, label: KIND_LABELS[kind] })),
 ]
 
 function CredentialsPageInner() {

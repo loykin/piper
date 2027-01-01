@@ -108,9 +108,9 @@ func (d *Deleter) Run(ctx context.Context, now time.Time) (retention.Result, err
 	return done, errors.Join(errs...)
 }
 
-// project does one project and keeps what it did, when it did anything.
+// project does one project and adds what it deleted to done.
 func (d *Deleter) project(ctx context.Context, projectID string, schedules []*schedule.Schedule, now time.Time, done retention.Result) error {
-	setting, last, err := d.d.Settings.RetentionOf(ctx, projectID)
+	setting, err := d.d.Settings.RetentionOf(ctx, projectID)
 	if err != nil {
 		return err
 	}
@@ -125,12 +125,7 @@ func (d *Deleter) project(ctx context.Context, projectID string, schedules []*sc
 		}
 	}
 	errs = append(errs, d.deleteMarked(ctx, projectID, now, done))
-	err = errors.Join(errs...)
-	this := Deleted{At: now, Files: done["run_files"], Runs: done["runs"], Failed: err != nil}
-	if this.Files+this.Runs > 0 || this.Failed || last != nil && last.Failed {
-		err = errors.Join(err, d.d.Settings.SetDeleted(ctx, projectID, this))
-	}
-	return err
+	return errors.Join(errs...)
 }
 
 func markAll(mark func() (int, error)) error {

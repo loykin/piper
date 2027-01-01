@@ -140,7 +140,6 @@ var openAPISchemaTypes = []schemaBinding{
 	{"RunDetail", goTypeOf[run.RunDetailResponse](), responseSchema},
 	{"RunRetention", goTypeOf[run.Retention](), responseSchema},
 	{"Retention", goTypeOf[rundelete.Retention](), responseSchema},
-	{"RetentionPass", goTypeOf[rundelete.Deleted](), responseSchema},
 	{"RetentionPreview", goTypeOf[run.DueCount](), responseSchema},
 	{"PutRetentionRequest", goTypeOf[rundelete.PutRequest](), requestSchema},
 	{"RunStatus", goTypeOf[run.RunStatusResponse](), responseSchema},

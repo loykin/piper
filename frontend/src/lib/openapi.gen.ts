@@ -4608,267 +4608,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/system/federation/members/{member_id}/credentials": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description A Member of this Home (member-local for the Local Member). */
-                member_id: components["parameters"]["MemberID"];
-            };
-            cookie?: never;
-        };
-        /** @description System admin only. Relayed to Member {member_id}. System-scoped credentials (e.g. the artifact-storage s3 credential). */
-        get: {
-            parameters: {
-                query?: {
-                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
-                    limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip. */
-                    offset?: components["parameters"]["Offset"];
-                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
-                    search?: components["parameters"]["Search"];
-                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
-                    sort?: components["parameters"]["Sort"];
-                };
-                header?: never;
-                path: {
-                    /** @description A Member of this Home (member-local for the Local Member). */
-                    member_id: components["parameters"]["MemberID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Credential metadata. Secret values are never returned. */
-                200: {
-                    headers: {
-                        "X-Total-Count": components["headers"]["TotalCount"];
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Credential"][];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    /** @description A Member of this Home (member-local for the Local Member). */
-                    member_id: components["parameters"]["MemberID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["CreateCredentialRequest"];
-                };
-            };
-            responses: {
-                /** @description Created credential metadata. */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Credential"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/system/federation/members/{member_id}/credentials/{name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description A Member of this Home (member-local for the Local Member). */
-                member_id: components["parameters"]["MemberID"];
-                name: components["parameters"]["CredentialName"];
-            };
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    /** @description A Member of this Home (member-local for the Local Member). */
-                    member_id: components["parameters"]["MemberID"];
-                    name: components["parameters"]["CredentialName"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Credential metadata. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Credential"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    /** @description A Member of this Home (member-local for the Local Member). */
-                    member_id: components["parameters"]["MemberID"];
-                    name: components["parameters"]["CredentialName"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Deleted. */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        options?: never;
-        head?: never;
-        patch: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    /** @description A Member of this Home (member-local for the Local Member). */
-                    member_id: components["parameters"]["MemberID"];
-                    name: components["parameters"]["CredentialName"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["PatchCredentialRequest"];
-                };
-            };
-            responses: {
-                /** @description Updated credential metadata. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Credential"];
-                    };
-                };
-            };
-        };
-        trace?: never;
-    };
-    "/api/system/federation/members/{member_id}/credentials/{name}/rotate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description A Member of this Home (member-local for the Local Member). */
-                member_id: components["parameters"]["MemberID"];
-                name: components["parameters"]["CredentialName"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    /** @description A Member of this Home (member-local for the Local Member). */
-                    member_id: components["parameters"]["MemberID"];
-                    name: components["parameters"]["CredentialName"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["RotateCredentialRequest"];
-                };
-            };
-            responses: {
-                /** @description Rotated. */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/system/federation/members/{member_id}/credentials/{name}/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description A Member of this Home (member-local for the Local Member). */
-                member_id: components["parameters"]["MemberID"];
-                name: components["parameters"]["CredentialName"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    /** @description A Member of this Home (member-local for the Local Member). */
-                    member_id: components["parameters"]["MemberID"];
-                    name: components["parameters"]["CredentialName"];
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": components["schemas"]["TestCredentialRequest"];
-                };
-            };
-            responses: {
-                /** @description Test result. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["TestCredentialResult"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/system/federation/members": {
         parameters: {
             query?: never;
@@ -5583,7 +5322,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description When the runs of the project are deleted, and what the last pass that deleted something did. */
+                /** @description When the runs of the project are deleted. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -7018,15 +6757,9 @@ export interface components {
             message: string;
         };
         SettingsItem: {
-            /** @description The key of the config file to change; absent for a fact such as a size. */
-            key?: string;
             label: string;
-            /** @description As it is shown. Of a secret only whether it is set, of an address no password. */
+            /** @description As it is shown. Never a secret; an address is without its password. */
             value: string;
-            /** @description Nobody set it. */
-            default: boolean;
-            /** @description Worth seeing also as a default, such as when data is deleted. */
-            always?: boolean;
         };
         /** @description A folder of the project's store under uploads/. */
         Upload: {
@@ -7187,7 +6920,7 @@ export interface components {
         Credential: {
             name?: string;
             /** @enum {string} */
-            kind?: "generic" | "git" | "s3" | "slack" | "webhook" | "mlflow";
+            kind?: "generic" | "git" | "slack" | "webhook" | "mlflow";
             endpoint?: string;
             keys?: string[];
             disabled?: boolean;
@@ -7205,7 +6938,7 @@ export interface components {
         CreateCredentialRequest: {
             name: string;
             /** @enum {string} */
-            kind: "generic" | "git" | "s3" | "slack" | "webhook" | "mlflow";
+            kind: "generic" | "git" | "slack" | "webhook" | "mlflow";
             endpoint?: string;
             data: {
                 [key: string]: string;
@@ -7772,9 +7505,6 @@ export interface components {
         Retention: {
             files_days: number | null;
             run_days: number | null;
-            updated_by?: string;
-            /** Format: date-time */
-            updated_at?: string;
             /** @description The periods of the installation that owns the project, 0 for never. */
             installation: {
                 /** Format: int64 */
@@ -7782,21 +7512,6 @@ export interface components {
                 /** Format: int64 */
                 run_seconds: number;
             };
-            last_deleted?: components["schemas"]["RetentionPass"];
-        };
-        /** @description The last pass that deleted something of the project, or could not delete all that was due. */
-        RetentionPass: {
-            /** Format: date-time */
-            at: string;
-            /**
-             * Format: int64
-             * @description Runs that lost only their files.
-             */
-            files: number;
-            /** Format: int64 */
-            runs: number;
-            /** @description Something due is still there. The next pass tries again; the server's log says why. */
-            failed: boolean;
         };
         RetentionPreview: {
             /** @description Runs that lose only their files. */

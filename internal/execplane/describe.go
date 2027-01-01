@@ -32,9 +32,6 @@ func (p *App) Describe(ctx context.Context) settings.Sheet {
 
 	items, database := p.repos.Describe(ctx)
 	out.Add(settings.Database, items...).Health = &database
-
-	items, last := p.retention.Describe()
-	out.Add(settings.OldData, append(items, p.runDeleter.Describe(ctx)...)...).Health = &last
 	return out
 }
 

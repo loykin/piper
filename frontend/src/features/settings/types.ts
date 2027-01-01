@@ -11,14 +11,8 @@ export interface SettingsHealth {
 }
 
 export interface SettingsItem {
-  /** The key of the config file; absent for a fact, such as a size. */
-  key?: string
   label: string
   value: string
-  /** Nobody set it. */
-  default: boolean
-  /** Worth seeing also as a default, such as when data is deleted. */
-  always?: boolean
 }
 
 export interface SettingsSection {

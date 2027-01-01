@@ -53,12 +53,6 @@ test('periods are saved after what they delete is confirmed', async ({ page: tab
   await expect(tab.getByLabel('Delete Files Days')).toHaveValue('30')
 })
 
-test('a Member without the page says so', async ({ page: tab }) => {
-  await tab.route(url => url.pathname === '/api/projects/e2e/retention', route => route.fulfill({ status: 404, json: { error: 'not found' } }))
-  await tab.goto(page)
-  await expect(tab.getByText(/runs an older version of Piper/)).toBeVisible()
-})
-
 test('a run is kept from its page, and tells when it is deleted', async ({ page: tab, request }) => {
   expect((await request.put(`${api}/retention`, { data: { files_days: 30, run_days: 60 } })).ok()).toBeTruthy()
   const created = await request.post(`${api}/runs`, { data: { yaml: `apiVersion: piper/v1

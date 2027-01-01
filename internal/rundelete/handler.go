@@ -10,7 +10,6 @@ import (
 
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/project"
-	"github.com/loykin/piper/internal/security"
 )
 
 // PutRequest is the body of PUT /retention: both periods as they shall be.
@@ -45,12 +44,7 @@ func (d *Deleter) put(c *gin.Context) {
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
-	now := time.Now().UTC()
-	s := Setting{FilesDays: req.FilesDays, RunDays: req.RunDays, UpdatedAt: &now}
-	if identity, ok := security.IdentityFromContext(c.Request.Context()); ok && identity != nil {
-		s.UpdatedBy = identity.ID
-	}
-	if err := d.Set(c.Request.Context(), currentProject(c), s); err != nil {
+	if err := d.Set(c.Request.Context(), currentProject(c), Setting(req)); err != nil {
 		writeError(c, err)
 		return
 	}

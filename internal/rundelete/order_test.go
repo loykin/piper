@@ -255,7 +255,7 @@ func (r *rig) deleter() *rundelete.Deleter {
 
 // preview must tell what the periods alone will take.
 func (r *rig) preview() {
-	setting, _, err := r.repos.RetentionOf(r.t.Context(), proj)
+	setting, err := r.repos.RetentionOf(r.t.Context(), proj)
 	r.must(err)
 	got, err := r.deleter().Preview(r.t.Context(), proj, setting, at(r.now))
 	r.must(err)

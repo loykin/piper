@@ -8,8 +8,7 @@ export type {
   TestCredentialResult,
 } from './types'
 
-import { api, MAX_ROWS, projectApi, type ListQuery, type Paged } from '@/lib/api'
-import { memberSystemPath } from '@/features/federation/api'
+import { projectApi, type ListQuery, type Paged } from '@/lib/api'
 import type {
   Credential,
   CredentialKind,
@@ -50,25 +49,4 @@ export async function testCredential(projectId: string, name: string, req: TestC
 
 export async function deleteCredential(projectId: string, name: string): Promise<void> {
   return projectApi(projectId).delete(`/credentials/${encodeURIComponent(name)}`)
-}
-
-// ── System-scoped (admin) ─────────────────────────────────────────────────────
-// System credentials back a Member's own resources such as its
-// artifact-storage s3 credential. Each Member keeps them under its reserved
-// system project; the Home relays these calls to Member `memberId`.
-
-function systemCredentialsPath(memberId: string, suffix = ''): string {
-  return memberSystemPath(memberId, `/credentials${suffix}`)
-}
-
-export async function listSystemCredentials(memberId: string): Promise<Paged<Credential>> {
-  return api.getPaged<Credential>(systemCredentialsPath(memberId), { limit: MAX_ROWS })
-}
-
-export async function createSystemCredential(memberId: string, req: CreateCredentialRequest): Promise<Credential> {
-  return api.post<Credential>(systemCredentialsPath(memberId), req)
-}
-
-export async function deleteSystemCredential(memberId: string, name: string): Promise<void> {
-  return api.delete(systemCredentialsPath(memberId, `/${encodeURIComponent(name)}`))
 }

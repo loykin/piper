@@ -492,12 +492,11 @@ backend:
 ```yaml
 storage:
   url: "s3://piper-artifacts?region=us-east-1"
-  credentialRef: artifact-store
 ```
 
-Credentials can also be supplied through the storage URL, `storage.token`, or
-environment variables. Avoid committing secret values. Without any, S3 is
-opened with the role of the machine or service account Piper runs under (EC2
+Give the keys in environment variables: `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`, or the whole URL with its keys in `PIPER_STORAGE_URL`.
+Do not commit them. Without any, S3 is opened with the role of the machine or service account Piper runs under (EC2
 instance profile, EKS IRSA).
 
 An artifact's key is

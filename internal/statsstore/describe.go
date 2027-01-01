@@ -10,7 +10,7 @@ var backendNames = map[string]string{
 	"elasticsearch": "Elasticsearch", "clickhouse": "ClickHouse", "influxdb": "InfluxDB",
 }
 
-// Describe tells where metrics are and what that place can do. One that still
+// Describe tells where metrics are. One that still
 // takes writes (it spools, or reads from the database) is degraded.
 func (s *Store) Describe() ([]settings.Item, settings.Health) {
 	c, h := s.Capabilities, s.Health()
@@ -27,8 +27,6 @@ func (s *Store) Describe() ([]settings.Item, settings.Health) {
 	}
 	return []settings.Item{
 		settings.Text("Kept In", name),
-		settings.Flag("Can Read a Time Range", c.TimeRange),
-		settings.Flag("Can Read Chosen Metrics", c.MetricKeyFilter),
 		settings.Bytes("Waiting to Be Written", h.PendingBytes),
 	}, health
 }

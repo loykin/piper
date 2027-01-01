@@ -46,8 +46,8 @@ stats:
     retention: 0s        # metrics, when they should go before their run
 ```
 
-**System › Settings** shows a system admin what each Member runs with, what the last pass
-deleted, and why one failed.
+**System › Settings** shows a system admin these periods for each Member. What a pass deleted,
+or why it failed, is in the log of that server (`retention deleted`, `retention failed`).
 
 ## The disk
 

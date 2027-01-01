@@ -29,7 +29,6 @@ type world struct {
 	due       run.Due
 	heldBy    string
 	settings  map[string]Setting
-	last      map[string]*Deleted
 	toMark    int // what MarkDue still finds
 }
 
@@ -58,18 +57,10 @@ func (*world) CountDue(context.Context, string, run.Due) (run.DueCount, error) {
 	return run.DueCount{}, nil
 }
 func (w *world) HeldBy(context.Context, string, string) (string, error) { return w.heldBy, nil }
-func (w *world) RetentionOf(_ context.Context, p string) (Setting, *Deleted, error) {
-	return w.settings[p], w.last[p], nil
+func (w *world) RetentionOf(_ context.Context, p string) (Setting, error) {
+	return w.settings[p], nil
 }
 func (w *world) SetRetention(context.Context, string, Setting) error { return nil }
-func (w *world) SetDeleted(_ context.Context, p string, d Deleted) error {
-	if w.last == nil {
-		w.last = map[string]*Deleted{}
-	}
-	w.last[p] = &d
-	return nil
-}
-func (w *world) OwnRetention(context.Context) (int64, error) { return 0, nil }
 func (w *world) MarkDue(_ context.Context, p string, due run.Due, limit int) (int, error) {
 	w.due = due
 	n := min(limit, w.toMark)
@@ -144,9 +135,6 @@ func TestAFailureKeepsTheRow(t *testing.T) {
 			t.Errorf("%s: err = %v", fail, err)
 		}
 		w.expect(t, slices.Concat([]string{"due p"}, calls, rest)...)
-		if w.last["p"] == nil || !w.last["p"].Failed || w.last["q"] == nil || w.last["q"].Failed || w.last["q"].Runs != 1 {
-			t.Errorf("%s: last = %+v, %+v", fail, w.last["p"], w.last["q"])
-		}
 	}
 }
 
@@ -178,9 +166,6 @@ func TestPeriodsOfAProject(t *testing.T) {
 		w := &world{projects: []string{"p"}, settings: map[string]Setting{"p": tc.s}}
 		if _, err := w.deleter(installation).Run(t.Context(), now); err != nil || w.due != tc.want.due(now) {
 			t.Errorf("%+v: due %+v, %v; want %+v", tc.s, w.due, err, tc.want.due(now))
-		}
-		if w.last["p"] != nil {
-			t.Error("a pass that did nothing is kept")
 		}
 	}
 }

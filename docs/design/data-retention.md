@@ -96,7 +96,7 @@ Adding the features to the code as it is would make these worse:
 
 | Module | Does | Must not |
 |---|---|---|
-| `internal/retention` | Runs the jobs hourly; keeps the last result | know a table, a folder or a rule about runs |
+| `internal/retention` | Runs the jobs hourly; logs what each did | know a table, a folder or a rule about runs |
 | `internal/rundelete` (new) | Deletes runs: takes what the run repository marked, then files, metrics, row. Preview. It is a `Job` | decide periods, or read services and TensorBoards |
 | `run.Repository` | One condition for "due and not held", used by the count and by the mark; `keep`; the state of a deletion | touch files or metrics |
 | `internal/projectfiles` (new) | The only place that knows the folders: `Delete(key)`, `DeleteRun(project, run)`, `DeleteProject(project)` over store, cache, work and prepared | know why something is deleted |
@@ -261,8 +261,8 @@ manage them.
 System › Settings shows for an S3 store whether versioning is on, with "Deleted files stay as older versions until a
 rule of the bucket removes them". If Piper may not read it (`s3:GetBucketVersioning`), it says "Unknown".
 
-A store that refuses a delete, for want of a right, is an error of the pass: the run keeps its state, and
-the page of the project and System › Settings show the message.
+A store that refuses a delete, for want of a right, is an error of the pass: the run keeps its state, the next
+pass tries again, and the log has the message.
 
 ### Records
 
@@ -284,10 +284,10 @@ runs its own job for them.
 - What the chosen periods would delete now, before Save: "Files of 41 runs, the oldest from
   2 January. 12 runs. 3 are kept: 2 marked Keep, 1 in use." It changes with the number typed.
 - Save asks for confirmation with these counts when something would be deleted at the next pass.
-- The last pass: when it ran, what it deleted, and an error if there was one.
 
-The page of a project shows what holds for the project. What holds for the installation is shown in the system
-menu (next section), and "Follow the installation" links there for a system admin.
+What a pass deleted, or why it failed, is in the log of the server.
+
+The page of a project shows what holds for the project. "Follow the installation" says the period of the installation.
 
 On a run: Keep, "Files are deleted on …" when a period applies, and, once they are gone,
 "Files were deleted on … by the project's retention" in place of an empty list. The comparison of
@@ -298,17 +298,15 @@ an experiment says the same where it would show a file.
 The periods of the config are each Member's own. System › Settings shows them, described by the modules here
 ([member-settings](member-settings.md)):
 
-- **Database**: its size, for SQLite the free space inside the file, and whether that is returned: "Returned after each pass" or
-  "Reused only", with the reason.
-- **Retention**: the default periods, "Never" where one is off; the last pass: when, how much, an error; how many projects set
-  their own periods.
+- **Database**: its kind, place and size.
+- **Old Data**: the default periods, "Never" where one is off.
 
 The Home shows its own database and `audit_ttl` in the same form.
 
 ## Tree nodes changed
 
 - [retention-deletion](../architecture/components.md#retention-deletion): the modules above, the two periods,
-  hourly passes and their result.
+  hourly passes.
 - [pipelines-lifecycle](../architecture/components.md#pipelines-lifecycle): `keep` and `deletion`
   of a run; it no longer deletes runs.
 - [logs-metrics](../architecture/components.md#logs-metrics): metrics are deleted with their run.
@@ -328,8 +326,7 @@ The Home shows its own database and `audit_ttl` in the same form.
 | `runs.keep` | pipelines-lifecycle | the run |
 | `runs.deletion`, `runs.files_deleted_at` | retention-deletion (`rundelete`), the only writer | the run |
 | a run's files in store, cache and work | retention-deletion (`projectfiles`) deletes; the workers write | the run |
-| `project_retention` (files days, run days, who and when; empty = follow the installation) | retention-deletion | the project, removed with it |
-| the last pass of a project | retention-deletion, in the same row | the project |
+| `project_retention` (files days, run days; empty = follow the installation) | retention-deletion | the project, removed with it |
 
 The project's periods are in the execution database of the installation that owns it, since that
 installation deletes. A Home only passes the page's requests on.
@@ -357,7 +354,7 @@ an agent does not take them for missing. An agent can neither change the periods
 - [x] Retention: this is it.
 - [x] Auth / roles: viewer reads, member keeps, admin sets periods. Nothing goes to a workload.
 - [x] Storage backend: `storage.DeletePrefix`, as now. Fewer calls to S3, since nothing is deleted twice.
-- [x] Remote Member: the Member deletes; an older Member has no `/retention` and the page says so.
+- [x] Remote Member: the Member deletes.
 
 ## Conflicts with principles and ADRs
 

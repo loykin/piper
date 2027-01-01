@@ -75,8 +75,7 @@ bundling root ([ADR 0010](../decisions/0010-separate-control-and-execution-plane
 ### projects-auth
 Projects, members, users, sessions and credentials.
 - **Does**: project CRUD and membership roles; accounts, sign-up, login and sessions; agent
-  tokens; encrypted per-project and system credentials resolved into step
-  env.
+  tokens; encrypted credentials of a project resolved into step env.
 - **Owns**: on the control plane, `project_directory` (name, description,
   `owner_member_id`), `project_members` (FK to `project_directory`),
   `users`, `auth_sessions` (each login or refresh adds a row and deletes
@@ -464,7 +463,7 @@ Artifact store and the workload `/store`.
   result was applied: `persistTaskMetrics` (`.metrics.json`) and
   `persistLogMetrics` (the `PIPER_METRIC` lines of the stored log), which redact
   before any backend. Metrics are deleted with their run (`PurgeRunMetrics`) and project (`PurgeProjectMetrics`), and
-  earlier by `stats.metrics.retention`. What the store can do and its state are told by `statsstore.Store.Describe`,
+  earlier by `stats.metrics.retention`. Where they are and its state are told by `statsstore.Store.Describe`,
   for `GET /system/settings`.
 - **Code**: `internal/statsstore` (contract, external backends, spool),
   `internal/metricstore` (the built-in database backend),
@@ -480,8 +479,8 @@ Artifact store and the workload `/store`.
   installation (`App.DeleteProject`, reached through
   [contract-member-rpc](#contract-member-rpc) `DeleteProject`).
 - **Owns**: `runs.deletion`, `runs.files_deleted_at` and `project_retention`: one row for a project
-  with its two periods (NULL follows the installation, 0 is never) and its last pass that deleted something or failed; for the rest it calls the owners' delete methods.
-- **Parts**: `retention` runs the jobs and keeps what each did last (`Runner.Last`); it knows
+  with its two periods (NULL follows the installation, 0 is never); for the rest it calls the owners' delete methods.
+- **Parts**: `retention` runs the jobs and logs what each did; it knows
   no data. `rundelete` is the job for runs: it lets the execution store mark those due and not held
   (`Repos.MarkDue`, `MarkOver`), then deletes what is marked, files first and the row last.
   `projectfiles` deletes files and is the only place that knows where they are. A run that a service
@@ -566,11 +565,10 @@ driving its own single runtime
   listener (`/store`, `/metrics`, `/health`; `App.ServeWorkload`) on
   `runtime.workload_addr` for its own workloads. A remote Member has no
   control listener and rejects `server.http_addr`.
-  Every installation tells its own settings, to read (`internal/settings`: sections of labelled values; a constructor for
-  each kind, and `Secret` tells only whether it is set): `GET /api/system/settings` the Home's, and
-  `…/federation/members/{m}/settings`, relayed, a Member's. The Home keeps no copy. What the config file says comes from one table with
-  every key (`cmd/piper/config/describe.go`; a test fails for a key that is not in it), which also says what `piper config show`
-  hides; what a part knows of itself comes from its `Describe` (store, metrics, database, retention). Each plane's `App.Describe` joins them.
+  Every installation tells its own settings, to read (`internal/settings`: sections of labelled values): `GET /api/system/settings` the Home's, and
+  `…/federation/members/{m}/settings`, relayed, a Member's. The Home keeps no copy. Of the config it tells what is set and when
+  data is deleted, and no secret (`cmd/piper/config/describe.go`); what a part knows of itself comes from its `Describe`
+  (store, metrics, database). Each plane's `App.Describe` joins them.
 - **Owns**: on the Home (control plane), `federation_members` (the
   configured Members, no connection state), `federation_audit_events`
   (incl. `member.connected` / `member.disconnected`; kept for `server.retention.audit_ttl`) and
@@ -729,7 +727,7 @@ React app embedded in the binary.
   provider.
   System pages (Settings, Users, Federation Members) are system routes
   outside a project and sit only in the System group; a Member-scoped page
-  (Settings: what the Member runs with, and its storage credentials) picks the Member with `?member=`.
+  (Settings: what the Member runs with) picks the Member with `?member=`.
   Settings draws the sections it gets and knows none by name; its Home tab shows the Home's own. The project's files
   (Files, Notebook Volumes) are project pages in the Data group; Files
   is for project admins. Models (Service) lists the project's uploads: models made

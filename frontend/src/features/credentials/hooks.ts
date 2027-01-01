@@ -80,35 +80,3 @@ export function useDeleteCredential() {
     onSuccess: () => qc.invalidateQueries({ queryKey: credentialKeys.all(projectId) }),
   })
 }
-
-// ── System-scoped credential hooks (admin) ─────────────────────────────────────
-
-export const systemCredentialKeys = {
-  all: (memberId: string) => ['credentials', 'system', memberId] as const,
-  list: (memberId: string) => ['credentials', 'system', memberId, 'list'] as const,
-}
-
-/** Member `memberId`'s system credentials; disabled until a Member is chosen. */
-export function useSystemCredentials(memberId: string) {
-  return useQuery({
-    queryKey: systemCredentialKeys.list(memberId),
-    queryFn: () => api.listSystemCredentials(memberId),
-    enabled: !!memberId,
-  })
-}
-
-export function useCreateSystemCredential(memberId: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (req: CreateCredentialRequest) => api.createSystemCredential(memberId, req),
-    onSuccess: () => qc.invalidateQueries({ queryKey: systemCredentialKeys.all(memberId) }),
-  })
-}
-
-export function useDeleteSystemCredential(memberId: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (name: string) => api.deleteSystemCredential(memberId, name),
-    onSuccess: () => qc.invalidateQueries({ queryKey: systemCredentialKeys.all(memberId) }),
-  })
-}

@@ -16,8 +16,8 @@ type elasticsearchBackend struct {
 	metricsIndex string
 }
 
-func openElasticsearch(rawURL string, credential map[string]string, retention time.Duration, manage bool) (*elasticsearchBackend, error) {
-	h, parsed, err := newHTTPBackend(rawURL, credential)
+func openElasticsearch(rawURL string, login Login, retention time.Duration, manage bool) (*elasticsearchBackend, error) {
+	h, parsed, err := newHTTPBackend(rawURL, login)
 	if err != nil {
 		return nil, err
 	}

@@ -29,7 +29,7 @@ Project
 ├── Run ─ Step ─ Attempt ─ Artifact      (artifacts immutable once the step succeeds)
 ├── Service                              (long-running, points at a pinned Run)
 ├── Schedule, Viewer, Upload
-└── (installation-scoped, outside projects) User, Session, system credentials, settings
+└── (installation-scoped, outside projects) User, Session, settings
 ```
 
 ### 2.1 Names

@@ -358,7 +358,7 @@ func TestRetentionOverHTTP(t *testing.T) {
 	do("GET", "/runs/kept", "", 200, `"retention":{"held_by":"keep"}`)
 	do("GET", "/runs/last", "", 200, `"retention":{"held_by":"newest"}`)
 	p.retention.Run(context.Background())
-	do("GET", "/retention", "", 200, `"files":1,"runs":0,"failed":false}`)
+	do("GET", "/retention", "", 200, `{"files_days":30,"run_days":0,`)
 	do("GET", "/runs/old", "", 200, `"deletion":"files_done","files_deleted_at":"`)
 	do("GET", "/runs/kept", "", 200, `"keep":true}`)
 }

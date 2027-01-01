@@ -77,9 +77,7 @@ func TestNewEnsuresDefaultProject(t *testing.T) {
 	if rec := serve(h, http.MethodGet, "/api/projects/"+project.DefaultID+"/runs", ""); rec.Code != http.StatusOK {
 		t.Fatalf("default project on the Local Member = %d: %s", rec.Code, rec.Body.String())
 	}
-	if rec := serve(h, http.MethodGet, "/api/projects/"+project.SystemID, ""); rec.Code != http.StatusNotFound {
-		t.Fatalf("system project in the directory = %d, want 404: %s", rec.Code, rec.Body.String())
-	}
+
 	for _, name := range []string{"control.db", "execution.db"} {
 		if _, err := os.Stat(filepath.Join(a.Config().OutputDir, name)); err != nil {
 			t.Fatalf("%s: %v", name, err)

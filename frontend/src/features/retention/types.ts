@@ -4,19 +4,9 @@ export interface PutRetentionRequest {
   run_days: number | null
 }
 
-export interface RetentionPass {
-  at: string
-  files: number
-  runs: number
-  failed: boolean
-}
-
 export interface Retention extends PutRetentionRequest {
-  updated_by?: string
-  updated_at?: string
   /** Seconds, 0 for never. */
   installation: { files_seconds: number; run_seconds: number }
-  last_deleted?: RetentionPass
 }
 
 export interface RetentionPreview {

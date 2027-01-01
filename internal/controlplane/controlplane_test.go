@@ -116,7 +116,7 @@ func (notAdmin) AuthorizeSystem(context.Context, *security.Identity) error {
 // The Home tells its own settings to a system admin, and to nobody else.
 func TestSettingsOfTheHome(t *testing.T) {
 	var file settings.Sheet
-	file.Add("Sign-In", settings.Flag("Sign-Up Disabled", true))
+	file.Add("Sign-In", settings.Text("Sign-Up", "Off"))
 	for want, auth := range map[int]AuthConfig{
 		http.StatusOK:        {Authenticator: testProvider{}, Authorizer: testProvider{}},
 		http.StatusForbidden: {Authenticator: notAdmin{}, Authorizer: notAdmin{}},
@@ -135,7 +135,7 @@ func TestSettingsOfTheHome(t *testing.T) {
 		if want != http.StatusOK {
 			continue
 		}
-		for _, part := range []string{"Sign-Up Disabled", settings.Database, settings.OldData, `"state":"healthy"`} {
+		for _, part := range []string{"Sign-Up", settings.Database, `"state":"healthy"`} {
 			if !strings.Contains(body, part) {
 				t.Errorf("no %s in %s", part, body)
 			}

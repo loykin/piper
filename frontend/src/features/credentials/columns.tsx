@@ -29,9 +29,8 @@ export const credentialColumns: DataGridColumnDef<Credential>[] = [
       if (credential.kind === 'slack' || credential.kind === 'webhook') {
         return <span className="text-xs text-muted-foreground">Encrypted endpoint</span>
       }
-      // 'git' defaults to any repo when no endpoint is pinned; the other
-      // endpoint-bearing kinds (s3/mlflow) have no such default,
-      // so an empty endpoint there means "not set" instead.
+      // 'git' defaults to any repo when no endpoint is pinned; mlflow
+      // has no such default, so an empty endpoint there means "not set".
       const emptyLabel = credential.kind === 'git' ? 'any repo' : 'not set'
       return (
         <span className="font-mono text-xs text-muted-foreground">

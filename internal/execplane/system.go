@@ -5,14 +5,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/httpx"
-	"github.com/loykin/piper/internal/project"
 )
 
 // newMemberSystemRouter is the Member's system router: the settings of
-// this execution plane and the credentials of its reserved
-// system project, under /system. Only the Member endpoint reaches it, for a
+// this execution plane, under /system. Only the Member endpoint reaches it, for a
 // system delegation (empty project id, admin role), which the Home issues
 // only behind its system-admin check and relays from
 // /api/system/federation/members/{member}/… (member.ServeProjectHTTP;
@@ -22,9 +19,8 @@ func (p *App) newMemberSystemRouter() http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery(), httpx.LimitRequestBody(httpx.MaxRequestBodyBytes, nil))
-	system := r.Group("/system", project.SystemContext())
+	system := r.Group("/system")
 	p.registerSystemRoutes(system)
-	credential.NewHandler(p.credentials).RegisterRoutes(project.NewRoleRoutes(system))
 	return r
 }
 

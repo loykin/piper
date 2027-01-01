@@ -8,12 +8,12 @@ import { errorMessage } from '@/lib/format'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { useCreateCredential } from '../hooks'
 import { secretEntriesPayload, secretEntrySchema, type SecretEntry } from '../secretEntries'
-import type { Credential } from '../types'
-import { KIND_LABELS, type ProjectCredentialKind } from '../kinds'
+import type { Credential, CredentialKind } from '../types'
+import { KIND_LABELS } from '../kinds'
 import { SecretEntriesField } from './SecretEntriesField'
 
 // The keys each kind expects, prefilled so the user only types values.
-const KIND_FIELDS: Record<ProjectCredentialKind, string[]> = {
+const KIND_FIELDS: Record<CredentialKind, string[]> = {
   generic: [''],
   git: ['username', 'token'],
   slack: ['webhook_url'],
@@ -21,7 +21,7 @@ const KIND_FIELDS: Record<ProjectCredentialKind, string[]> = {
   mlflow: ['token'],
 }
 
-function fieldsForKind(kind: ProjectCredentialKind): SecretEntry[] {
+function fieldsForKind(kind: CredentialKind): SecretEntry[] {
   return KIND_FIELDS[kind].map(key => ({ key, value: '' }))
 }
 
@@ -49,7 +49,7 @@ type CredentialValues = z.infer<typeof credentialSchema>
  * the kinds it can use. `kinds[0]` is the preselected kind.
  */
 export function CredentialForm({ kinds, onCreated, onCancel }: {
-  kinds: ProjectCredentialKind[]
+  kinds: CredentialKind[]
   onCreated: (credential: Credential) => void
   onCancel: () => void
 }) {
@@ -61,7 +61,7 @@ export function CredentialForm({ kinds, onCreated, onCancel }: {
   })
   const kind = useWatch({ control, name: 'kind' })
 
-  function handleKindChange(next: ProjectCredentialKind) {
+  function handleKindChange(next: CredentialKind) {
     // Each kind has its own expected keys; keep only the name typed so far.
     reset({ name: getValues('name'), kind: next, endpoint: '', entries: fieldsForKind(next) })
   }
@@ -103,7 +103,7 @@ export function CredentialForm({ kinds, onCreated, onCancel }: {
             <Select
               items={kinds.map(value => ({ value, label: KIND_LABELS[value] }))}
               value={field.value}
-              onValueChange={value => handleKindChange((value ?? kinds[0]) as ProjectCredentialKind)}
+              onValueChange={value => handleKindChange((value ?? kinds[0]) as CredentialKind)}
             >
               <SelectTrigger id="credential-kind" className="h-8 w-44 text-sm">
                 <SelectValue />

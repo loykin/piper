@@ -38,8 +38,7 @@ const OPEN_TO_EVERY_ROLE = new Set(['useOpenViewer'])
 /**
  * Exported hooks of features/*\/hooks.ts that run a project mutation: they
  * call useMutation (directly or through a helper in the same file) for the
- * current project (useProjectId). System mutations (users, projects, the
- * Member's system credentials) are guarded by useIsSystemAdmin instead.
+ * current project (useProjectId). System mutations (users, projects) are guarded by useIsSystemAdmin instead.
  */
 function projectMutationHooks(): Set<string> {
   const hooks = new Set<string>()

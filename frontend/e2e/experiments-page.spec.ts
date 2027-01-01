@@ -178,7 +178,7 @@ test('long parameter and metric names stay inside their column', async ({ page }
   const run = { id: 'long-label', project_id: projectID, status: 'success', pipeline_name: 'compare',
     started_at: '2026-10-21T00:00:00Z', pipeline_yaml: 'spec: {steps: []}', params_json: JSON.stringify({ [key]: 'x'.repeat(80) }) }
   const url = `**${projectBase}/runs/${run.id}`
-  await page.route(url, route => route.fulfill({ json: { run, steps: [] } }))
+  await page.route(url, route => route.fulfill({ json: { run, steps: [], retention: {} } }))
   await page.route(`${url}/steps`, route => route.fulfill({ json: [] }))
   await page.route(`${url}/metrics/latest`, route => route.fulfill({ json: [{ step_name: 'compare', key, value: 0.0000123 }] }))
   await page.goto(`${uiBase}/runs/${run.id}`)
@@ -322,7 +322,7 @@ test('charts show each run once, never a missing metric as zero, and open the ru
     return route.fulfill({ json: [{ step_name: 'fit', key: 'loss', value: 10 - i, ts: started }, ...(i === 2 ? [] : [i - 5, i - 4, i - 3].map(value => ({ step_name: 'fit', key: 'score', value, ts: started })))] })
   })
   await page.route(`**${projectBase}/runs/chart-run-6`, route => route.fulfill({
-    json: { run: { id: 'chart-run-6', status: 'success', pipeline_name: 'fit', started_at: started }, steps: [] },
+    json: { run: { id: 'chart-run-6', status: 'success', pipeline_name: 'fit', started_at: started }, steps: [], retention: {} },
   }))
   await page.goto(`${uiBase}/experiments`)
   await page.getByText(name, { exact: true }).click()

@@ -1,7 +1,6 @@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { createCopy } from '@/lib/copy'
-import type { Credential } from '../types'
-import type { ProjectCredentialKind } from '../kinds'
+import type { Credential, CredentialKind } from '../types'
 import { CredentialForm } from './CredentialForm'
 
 /**
@@ -13,7 +12,7 @@ import { CredentialForm } from './CredentialForm'
  */
 export function CreateCredentialDialog({ open, kinds, description, onCreated, onClose }: {
   open: boolean
-  kinds: ProjectCredentialKind[]
+  kinds: CredentialKind[]
   description: string
   onCreated: (credential: Credential) => void
   onClose: () => void

@@ -38,7 +38,7 @@ var _ statsstore.MetricBackend = (*DB)(nil)
 
 // Capabilities describes what the database backend supports.
 func (s *DB) Capabilities() statsstore.Capabilities {
-	return statsstore.Capabilities{TimeRange: true, MetricKeyFilter: true, MetricsBackend: s.driver}
+	return statsstore.Capabilities{MetricsBackend: s.driver}
 }
 
 func (s *DB) AppendMetrics(ctx context.Context, points []statsstore.MetricPoint) error {

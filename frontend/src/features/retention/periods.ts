@@ -1,5 +1,5 @@
 import { fmtDay } from '@/lib/format'
-import type { PutRetentionRequest, RetentionPass, RetentionPreview } from './types'
+import type { PutRetentionRequest, RetentionPreview } from './types'
 
 const MAX_DAYS = 36500
 
@@ -67,9 +67,4 @@ export function previewText({ files, runs, oldest, kept }: RetentionPreview): st
     parts.length ? `The next pass deletes ${parts.join(' and ')}, the oldest from ${fmtDay(oldest)}.` : 'The next pass deletes nothing.',
     held > 0 && `${held} due ${held === 1 ? 'run is' : 'runs are'} kept: ${reasons.join(', ')}.`,
   ].filter(Boolean).join(' ')
-}
-
-export function passText({ files, runs, failed }: RetentionPass): string {
-  const parts = [files > 0 && `files of ${count(files, 'run')}`, runs > 0 && count(runs, 'whole run')].filter(Boolean)
-  return `${parts.length ? `Deleted ${parts.join(' and ')}.` : 'Deleted nothing.'}${failed ? ' Something that is due could not be deleted. The next pass tries again; the log of the server says why.' : ''}`
 }

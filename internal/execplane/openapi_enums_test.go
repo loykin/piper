@@ -127,7 +127,7 @@ func projectRoleNames() []string {
 }
 
 func credentialKinds() []string {
-	return strs(credential.KindGeneric, credential.KindGit, credential.KindS3, credential.KindSlack,
+	return strs(credential.KindGeneric, credential.KindGit, credential.KindSlack,
 		credential.KindWebhook, credential.KindMlflow)
 }
 

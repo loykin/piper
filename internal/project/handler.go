@@ -112,24 +112,12 @@ func (h *Handler) list(c *gin.Context) {
 		return
 	}
 	out := make([]Response, 0, len(projects))
-	for _, p := range visibleProjects(projects) {
+	for _, p := range projects {
 		if role, ok := roleOf(p.ID); ok {
 			out = append(out, NewResponse(p, role, memberships[p.ID]))
 		}
 	}
 	c.JSON(http.StatusOK, out)
-}
-
-// visibleProjects drops reserved system projects from a listing.
-func visibleProjects(projects []*Project) []*Project {
-	out := make([]*Project, 0, len(projects))
-	for _, p := range projects {
-		if p == nil || Reserved(p.ID) {
-			continue
-		}
-		out = append(out, p)
-	}
-	return out
 }
 
 func (h *Handler) create(c *gin.Context) {
@@ -141,10 +129,6 @@ func (h *Handler) create(c *gin.Context) {
 	req.Name = strings.TrimSpace(req.Name)
 	if !validProjectID.MatchString(req.ID) {
 		httpx.Error(c, http.StatusBadRequest, "id must contain only lowercase letters, numbers, and hyphens")
-		return
-	}
-	if Reserved(req.ID) {
-		httpx.Error(c, http.StatusBadRequest, "project id is reserved")
 		return
 	}
 	if req.Name == "" {
@@ -225,10 +209,6 @@ func (h *Handler) membershipRole(c *gin.Context, projectID string) (security.Pro
 
 func (h *Handler) delete(c *gin.Context) {
 	projectID := c.Param("project_id")
-	if Reserved(projectID) {
-		httpx.Error(c, http.StatusBadRequest, "project id is reserved")
-		return
-	}
 	if projectID == DefaultID {
 		httpx.Error(c, http.StatusBadRequest, "the default project cannot be deleted")
 		return
@@ -247,7 +227,7 @@ func (h *Handler) delete(c *gin.Context) {
 		httpx.InternalError(c, err)
 		return
 	}
-	if len(visibleProjects(projects)) <= 1 {
+	if len(projects) <= 1 {
 		httpx.Error(c, http.StatusConflict, "the last project cannot be deleted")
 		return
 	}

@@ -53,8 +53,7 @@ export async function listExperiments(projectId: string, query: ListQuery): Prom
 }
 
 export async function getRun(projectId: string, id: string): Promise<Run & Pick<RunDetail, 'retention'>> {
-  // A Member of an older version says nothing of its retention.
-  const { run, retention = {} } = await projectApi(projectId).get<RunDetail>(`/runs/${encodeURIComponent(id)}`)
+  const { run, retention } = await projectApi(projectId).get<RunDetail>(`/runs/${encodeURIComponent(id)}`)
   return { ...run, retention }
 }
 

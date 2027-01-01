@@ -55,8 +55,7 @@ func serveSystem(router http.Handler, method, path, body string) *httptest.Respo
 }
 
 // The Member-scoped system routes reach the named Member over both
-// transports: its settings and its system credentials,
-// never the Home's Local Member's.
+// transports, never the Home's Local Member.
 func TestMemberSystemRoutesRelayToTheNamedMember(t *testing.T) {
 	for _, owner := range systemOwners(t) {
 		t.Run(owner.name, func(t *testing.T) {
@@ -75,28 +74,6 @@ func TestMemberSystemRoutesRelayToTheNamedMember(t *testing.T) {
 			}
 			if rec := serveSystem(owner.router, http.MethodPut, base+"/settings", `{}`); rec.Code != http.StatusNotFound {
 				t.Fatalf("PUT settings = %d, want 404 (no such route): %s", rec.Code, rec.Body.String())
-			}
-
-			created := serveSystem(owner.router, http.MethodPost, base+"/credentials",
-				`{"name":"system-token","kind":"generic","data":{"token":"secret"}}`)
-			if created.Code != http.StatusCreated {
-				t.Fatalf("POST credentials = %d: %s", created.Code, created.Body.String())
-			}
-			ctx := context.Background()
-			if got, err := owner.member.credentials.Get(ctx, project.SystemID, "system-token"); err != nil || got == nil {
-				t.Fatalf("credential on the named Member = %+v, %v", got, err)
-			}
-			if owner.home != owner.member {
-				if got, err := owner.home.credentials.Get(ctx, project.SystemID, "system-token"); err == nil && got != nil {
-					t.Fatalf("system credential leaked onto the Home's Local Member: %+v", got)
-				}
-			}
-			listed := serveSystem(owner.router, http.MethodGet, base+"/credentials", "")
-			if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), `"system-token"`) || strings.Contains(listed.Body.String(), "secret") {
-				t.Fatalf("GET credentials = %d: %s", listed.Code, listed.Body.String())
-			}
-			if rec := serveSystem(owner.router, http.MethodDelete, base+"/credentials/system-token", ""); rec.Code != http.StatusNoContent {
-				t.Fatalf("DELETE credential = %d: %s", rec.Code, rec.Body.String())
 			}
 		})
 	}
@@ -174,10 +151,8 @@ func TestMemberSystemRoutesRequireSystemAdmin(t *testing.T) {
 	provider := &denySystemProvider{testSecurityProvider{identity: &security.Identity{ID: "user-1"}}}
 	p := newTestPiperWithAuth(t, Config{OutputDir: t.TempDir()}, controlplane.AuthConfig{Authenticator: provider, Authorizer: provider})
 	router := p.Handler(nil)
-	for _, path := range []string{"/settings", "/credentials"} {
-		if rec := serveSystem(router, http.MethodGet, "/api/system/federation/members/"+project.LocalMemberID+path, ""); rec.Code != http.StatusForbidden {
-			t.Errorf("GET %s as a non-admin = %d, want 403: %s", path, rec.Code, rec.Body.String())
-		}
+	if rec := serveSystem(router, http.MethodGet, "/api/system/federation/members/"+project.LocalMemberID+"/settings", ""); rec.Code != http.StatusForbidden {
+		t.Errorf("GET settings as a non-admin = %d, want 403: %s", rec.Code, rec.Body.String())
 	}
 }
 

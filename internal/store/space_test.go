@@ -43,7 +43,7 @@ func TestReleaseSpace(t *testing.T) {
 	conn := open()
 	fill(t, conn.SQLX())
 	before, err := conn.Space(t.Context())
-	if err != nil || before.Free < 8<<20 || before.Kept != nil {
+	if err != nil || before.Free < 8<<20 {
 		t.Fatalf("before = %+v, %v", before, err)
 	}
 	released, err := conn.ReleaseSpace(t.Context())

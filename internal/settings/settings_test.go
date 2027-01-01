@@ -18,7 +18,6 @@ func TestValues(t *testing.T) {
 		"1.5 KiB":           Bytes("", 1536),
 		"a, b":              List("", []string{"a", "b"}),
 		"—":                 Text("", ""),
-		"Set":               Secret("", true),
 	} {
 		if string(item.Value) != want {
 			t.Errorf("got %q, want %q", item.Value, want)

@@ -45,14 +45,8 @@ type Health struct {
 }
 
 type Item struct {
-	// Key is the config key to change; empty for a fact, such as a size.
-	Key   string `json:"key,omitempty"`
 	Label string `json:"label"`
 	Value value  `json:"value"`
-	// Default: nobody set it.
-	Default bool `json:"default"`
-	// Always: worth seeing also as a default, such as when data is deleted.
-	Always bool `json:"always,omitempty"`
 }
 
 // value has a type of its own, so that only the constructors here make one from
@@ -75,29 +69,7 @@ func text(s string) value {
 // Text is for what cannot hold a secret.
 func Text(label, s string) Item { return Item{Label: label, Value: text(s)} }
 
-func Number(label string, n int64) Item { return Text(label, strconv.FormatInt(n, 10)) }
-
-func Flag(label string, on bool) Item {
-	if on {
-		return Text(label, "Yes")
-	}
-	return Text(label, "No")
-}
-
 func List(label string, all []string) Item { return Text(label, strings.Join(all, ", ")) }
-
-// Secret tells only whether it is set.
-func Secret(label string, set bool) Item {
-	if set {
-		return Text(label, "Set")
-	}
-	return Text(label, "Not set")
-}
-
-// Time is a moment, in UTC.
-func Time(label string, t time.Time) Item {
-	return Text(label, t.UTC().Format("2006-01-02 15:04 UTC"))
-}
 
 // Bytes in the largest unit that leaves a whole part.
 func Bytes(label string, n int64) Item {

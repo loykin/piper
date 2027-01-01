@@ -216,15 +216,13 @@ func TestProjectListFailsWhenTheAuthorizerDoes(t *testing.T) {
 	}
 }
 
-// orderedDirectory holds three projects created in the order c, a, b, plus
-// the reserved system project.
+// orderedDirectory holds three projects created in the order c, a, b.
 func orderedDirectory() *memoryRepo {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	return &memoryRepo{projects: map[string]*Project{
-		"c":      {ID: "c", Name: "C", CreatedAt: base},
-		"a":      {ID: "a", Name: "A", CreatedAt: base.Add(time.Minute)},
-		"b":      {ID: "b", Name: "B", CreatedAt: base.Add(2 * time.Minute)},
-		SystemID: {ID: SystemID, Name: "System", CreatedAt: base.Add(-time.Minute)},
+		"c": {ID: "c", Name: "C", CreatedAt: base},
+		"a": {ID: "a", Name: "A", CreatedAt: base.Add(time.Minute)},
+		"b": {ID: "b", Name: "B", CreatedAt: base.Add(2 * time.Minute)},
 	}}
 }
 
@@ -245,7 +243,7 @@ func projectRouter(repo Repository, authorizer security.Authorizer) *gin.Engine 
 // projects, in directory order, each with its role; a system admin (decided
 // by the Authorizer, not by Identity.SystemAdmin) and trusted mode see every
 // project as admin. Each carries the caller's membership role, "-" for
-// none. The reserved project is hidden.
+// none.
 func TestProjectListIsFilteredOrderedAndCarriesRole(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

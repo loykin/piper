@@ -218,12 +218,6 @@ type StorageConfig struct {
 
 	// Token is an optional Bearer token for HTTP-based stores.
 	Token string `yaml:"token" mapstructure:"token"`
-
-	// CredentialRef names a system-scoped s3 credential that supplies the
-	// access key material for an s3:// URL. The URL itself carries only the
-	// non-secret bucket/endpoint/region; the credential injects
-	// accessKey/secretKey/sessionToken at startup.
-	CredentialRef string `yaml:"credentialRef" mapstructure:"credentialRef"`
 }
 
 // ServerConfig holds the execution plane's listener settings and secrets.
@@ -258,8 +252,11 @@ type StatsSpoolConfig struct {
 }
 
 type StatsBackendConfig struct {
-	URL             string        `yaml:"url" mapstructure:"url"`
-	CredentialRef   string        `yaml:"credential_ref" mapstructure:"credential_ref"`
+	URL string `yaml:"url" mapstructure:"url"`
+	// Username and Password, or Token, are for an external backend.
+	Username        string        `yaml:"username" mapstructure:"username"`
+	Password        string        `yaml:"password" mapstructure:"password"`
+	Token           string        `yaml:"token" mapstructure:"token"`
 	Retention       time.Duration `yaml:"retention" mapstructure:"retention"`
 	ManageRetention bool          `yaml:"manage_retention" mapstructure:"manage_retention"`
 }

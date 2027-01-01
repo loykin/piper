@@ -8,18 +8,17 @@ log:
 
 # Artifact storage defaults to the built-in file store under server.data_dir.
 # For distributed direct-runtime execution (K8s pods, Docker containers), an
-# S3-compatible URL is recommended. Secrets should come from PIPER_STORAGE_TOKEN
-# or the credential referenced by credentialRef.
+# S3-compatible URL is recommended. Give its keys in AWS_ACCESS_KEY_ID and
+# AWS_SECRET_ACCESS_KEY, or the whole URL with its keys in PIPER_STORAGE_URL.
 # storage:
 #   url: "s3://bucket?region=us-east-1"
 #   token: ""
-#   credentialRef: ""
 
 # Run metrics use the primary database when url is empty. Their retention is
 # independent from server.retention.run_ttl and schedule max_runs. Each Member
 # may select an external backend: elasticsearch[+https], clickhouse[+https] or
-# influxdb[+https]. Put secrets in a system-project generic credential and
-# reference it by name. A step's log is a file of its run in the artifact store
+# influxdb[+https]. Set username and password, or token; give the secret in
+# PIPER_STATS_METRICS_PASSWORD or PIPER_STATS_METRICS_TOKEN. A step's log is a file of its run in the artifact store
 # and is deleted with the run or its artifacts.
 # stats:
 #   spool:
@@ -27,7 +26,9 @@ log:
 #     max_bytes: 1073741824
 #   metrics:
 #     url: ""
-#     credential_ref: ""
+#     username: ""
+#     password: ""
+#     token: ""
 #     retention: 0s
 #     manage_retention: true
 
@@ -289,10 +290,8 @@ mcp:
 # a Member's artifact store is its storage: block, and changing it means
 # editing that file and restarting the Member. The Home shows each Member's
 # artifact store and metric backend and their health read-only
-# (Backends with the Member selected;
-# GET /api/system/federation/members/{member_id}/backends) and manages its
-# system credentials at
-# /api/system/federation/members/{member_id}/credentials.
+# (Settings with the Member selected;
+# GET /api/system/federation/members/{member_id}/settings).
 # home:
 #   id: home-prod
 #   tunnel_addr: ":9090"

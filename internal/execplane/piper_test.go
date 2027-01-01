@@ -137,42 +137,6 @@ func TestExternalStatsBackendReceivesRuntimeWritesThroughDurableIngress(t *testi
 	}
 }
 
-// TestStatsBackendMissingCredentialDegradesInsteadOfBlockingStartup is a
-// regression test for AK: config referencing a stats.metrics
-// credential_ref whose row is gone (the DB/PVC-recovery scenario the AK
-// write-up documents) used to make New() return an error, so the process
-// never got as far as opening HTTP/bootstrap routes — there was no running
-// server left for an admin to log into and recreate the credential
-// through. New() must now succeed and report the failure via
-// stats.Health() instead.
-func TestStatsBackendMissingCredentialDegradesInsteadOfBlockingStartup(t *testing.T) {
-	p := newTestPiper(t, Config{
-		OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal},
-		Stats: StatsConfig{
-			Spool:   StatsSpoolConfig{MaxBytes: 1 << 20},
-			Metrics: StatsBackendConfig{URL: "elasticsearch://unreachable.invalid/piper", CredentialRef: "missing-cred"},
-		},
-	})
-	health := p.stats.Health()
-	if health.Healthy {
-		t.Fatal("Health().Healthy = true, want false — the configured credential_ref does not resolve")
-	}
-	if !health.Degraded {
-		t.Fatal("Health().Degraded = false, want true")
-	}
-	if health.LastError == "" {
-		t.Fatal("Health().LastError is empty, want the credential resolve failure")
-	}
-
-	// Statistics writes must still land locally instead of erroring —
-	// degraded means "not exported externally," not "broken."
-	if err := p.stats.Metrics.AppendMetrics(context.Background(), []statsstore.MetricPoint{
-		{ProjectID: "default", RunID: "run", StepName: "step", Ts: time.Now().UTC(), Key: "loss", Value: 1},
-	}); err != nil {
-		t.Fatalf("metric append should still succeed against the local fallback: %v", err)
-	}
-}
-
 func TestNewRequiresCredentialEncryptionKeyUnlessDevOptIn(t *testing.T) {
 	_, err := New(Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
 	if err == nil {

@@ -22,7 +22,7 @@ func integrationURL(t *testing.T, name string) string {
 func TestDockerElasticsearchIntegration(t *testing.T) {
 	raw := integrationURL(t, "PIPER_TEST_ELASTICSEARCH_URL")
 	ctx := context.Background()
-	backend, err := openElasticsearch(raw, nil, 2*time.Hour, true)
+	backend, err := openElasticsearch(raw, Login{}, 2*time.Hour, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestDockerElasticsearchIntegration(t *testing.T) {
 func TestDockerClickHouseIntegration(t *testing.T) {
 	raw := integrationURL(t, "PIPER_TEST_CLICKHOUSE_URL")
 	ctx := context.Background()
-	credential := map[string]string{"username": os.Getenv("PIPER_TEST_CLICKHOUSE_USER"), "password": os.Getenv("PIPER_TEST_CLICKHOUSE_PASSWORD")}
+	credential := Login{Username: os.Getenv("PIPER_TEST_CLICKHOUSE_USER"), Password: os.Getenv("PIPER_TEST_CLICKHOUSE_PASSWORD")}
 	backend, err := openClickHouse(raw, credential, 2*time.Hour, true)
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestDockerInfluxDBIntegration(t *testing.T) {
 	token := integrationURL(t, "PIPER_TEST_INFLUXDB_TOKEN")
 	org := integrationURL(t, "PIPER_TEST_INFLUXDB_ORG")
 	orgID := lookupInfluxOrgID(t, raw, org, token)
-	backend, err := openInfluxDB(raw, map[string]string{"token": token, "org_id": orgID}, 2*time.Hour, true)
+	backend, err := openInfluxDB(raw+"&org_id="+orgID, Login{Token: token}, 2*time.Hour, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestDockerInfluxDBIntegration(t *testing.T) {
 
 func lookupInfluxOrgID(t *testing.T, raw, org, token string) string {
 	t.Helper()
-	h, _, err := newHTTPBackend(raw, map[string]string{"token": token})
+	h, _, err := newHTTPBackend(raw, Login{Token: token})
 	if err != nil {
 		t.Fatal(err)
 	}

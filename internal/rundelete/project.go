@@ -7,16 +7,13 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/pipeline/run"
-	"github.com/loykin/piper/internal/settings"
 )
 
 // Setting is what a project says about its runs, in days after their end: nil
 // follows the installation, 0 is never.
 type Setting struct {
-	FilesDays *int       `json:"files_days"`
-	RunDays   *int       `json:"run_days"`
-	UpdatedBy string     `json:"updated_by,omitempty"`
-	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+	FilesDays *int `json:"files_days"`
+	RunDays   *int `json:"run_days"`
 }
 
 // maxDays is a hundred years.
@@ -48,24 +45,11 @@ func (p Periods) of(s Setting) Periods {
 	return Periods{Runs: day(s.RunDays, p.Runs), Files: day(s.FilesDays, p.Files)}
 }
 
-// Deleted is the last pass that deleted something of a project or failed.
-type Deleted struct {
-	At    time.Time `json:"at"`
-	Files int64     `json:"files"`
-	Runs  int64     `json:"runs"`
-	// Failed: something due is still there. The next pass tries it again, and
-	// the log says why.
-	Failed bool `json:"failed"`
-}
-
 // Settings keeps one row for each project.
 type Settings interface {
-	// RetentionOf returns an empty setting and no pass for a project without a row.
-	RetentionOf(ctx context.Context, projectID string) (Setting, *Deleted, error)
+	// RetentionOf returns an empty setting for a project without a row.
+	RetentionOf(ctx context.Context, projectID string) (Setting, error)
 	SetRetention(ctx context.Context, projectID string, s Setting) error
-	SetDeleted(ctx context.Context, projectID string, d Deleted) error
-	// OwnRetention counts the projects that do not follow the installation.
-	OwnRetention(ctx context.Context) (int64, error)
 }
 
 // Retention is what holds for a project. The periods of the installation are in
@@ -76,12 +60,11 @@ type Retention struct {
 		FilesSeconds int64 `json:"files_seconds"`
 		RunSeconds   int64 `json:"run_seconds"`
 	} `json:"installation"`
-	LastDeleted *Deleted `json:"last_deleted,omitempty"`
 }
 
 func (d *Deleter) Get(ctx context.Context, projectID string) (Retention, error) {
-	setting, last, err := d.d.Settings.RetentionOf(ctx, projectID)
-	out := Retention{Setting: setting, LastDeleted: last}
+	setting, err := d.d.Settings.RetentionOf(ctx, projectID)
+	out := Retention{Setting: setting}
 	out.Installation.FilesSeconds = int64(d.d.Periods.Files.Seconds())
 	out.Installation.RunSeconds = int64(d.d.Periods.Runs.Seconds())
 	return out, err
@@ -108,7 +91,7 @@ func (d *Deleter) Of(ctx context.Context, r *run.Run) (run.Retention, error) {
 	if r.EndedAt == nil || r.Status == run.StatusRunning || r.Deletion == run.DeletionRun {
 		return out, nil
 	}
-	setting, _, err := d.d.Settings.RetentionOf(ctx, r.ProjectID)
+	setting, err := d.d.Settings.RetentionOf(ctx, r.ProjectID)
 	if err != nil {
 		return out, err
 	}
@@ -128,15 +111,4 @@ func (d *Deleter) Of(ctx context.Context, r *run.Run) (run.Retention, error) {
 		out.FilesAt = &at
 	}
 	return out, nil
-}
-
-// Describe tells how many projects have periods of their own, since those of the
-// installation do not count there.
-func (d *Deleter) Describe(ctx context.Context) []settings.Item {
-	const label = "Projects With Their Own Periods"
-	n, err := d.d.Settings.OwnRetention(ctx)
-	if err != nil {
-		return []settings.Item{settings.Text(label, "Unknown")}
-	}
-	return []settings.Item{settings.Number(label, n)}
 }

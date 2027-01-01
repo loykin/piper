@@ -51,7 +51,7 @@ func TestElasticsearchAdapterBulkSearchAndCredential(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	b, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), map[string]string{"token": "secret"}, 0, false)
+	b, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), Login{Token: "secret"}, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestElasticsearchPurgesTheProjectsMetrics(t *testing.T) {
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer server.Close()
-	b, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), nil, 0, false)
+	b, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), Login{}, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestClickHouseAdapterUsesJSONEachRowAndBoundedQuery(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	b, err := openClickHouse(backendURL(server.URL, "clickhouse", "db?metrics_table=metrics"), nil, 0, false)
+	b, err := openClickHouse(backendURL(server.URL, "clickhouse", "db?metrics_table=metrics"), Login{}, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestClickHousePurgesTheProjectsMetrics(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	b, err := openClickHouse(backendURL(server.URL, "clickhouse", "stats?metrics_table=metric_rows"), nil, 0, false)
+	b, err := openClickHouse(backendURL(server.URL, "clickhouse", "stats?metrics_table=metric_rows"), Login{}, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestInfluxAdapterWritesLineProtocolWithoutURLSecrets(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
-	b, err := openInfluxDB(backendURL(server.URL, "influxdb", "piper?org=acme"), map[string]string{"token": "token-value"}, 0, false)
+	b, err := openInfluxDB(backendURL(server.URL, "influxdb", "piper?org=acme"), Login{Token: "token-value"}, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestManagedRetentionConfiguresNativePolicies(t *testing.T) {
 			_, _ = w.Write([]byte(`{}`))
 		}))
 		defer server.Close()
-		_, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), nil, 48*time.Hour, true)
+		_, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), Login{}, 48*time.Hour, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -216,7 +216,7 @@ func TestManagedRetentionConfiguresNativePolicies(t *testing.T) {
 		var queries []string
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { queries = append(queries, r.URL.Query().Get("query")) }))
 		defer server.Close()
-		_, err := openClickHouse(backendURL(server.URL, "clickhouse", "db"), nil, 2*time.Hour, true)
+		_, err := openClickHouse(backendURL(server.URL, "clickhouse", "db"), Login{}, 2*time.Hour, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -240,7 +240,7 @@ func TestManagedRetentionConfiguresNativePolicies(t *testing.T) {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}))
 		defer server.Close()
-		_, err := openInfluxDB(backendURL(server.URL, "influxdb", "piper?org=acme"), map[string]string{"token": "secret", "org_id": "org-id"}, 3*time.Hour, true)
+		_, err := openInfluxDB(backendURL(server.URL, "influxdb", "piper?org=acme&org_id=org-id"), Login{Token: "secret"}, 3*time.Hour, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -276,7 +276,7 @@ func TestSchemaSetupIsUnconditionalOnManage(t *testing.T) {
 			_, _ = w.Write([]byte(`{}`))
 		}))
 		defer server.Close()
-		_, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), nil, 0, false)
+		_, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), Login{}, 0, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -299,7 +299,7 @@ func TestSchemaSetupIsUnconditionalOnManage(t *testing.T) {
 			}
 		}))
 		defer server.Close()
-		_, err := openClickHouse(backendURL(server.URL, "clickhouse", "db"), nil, time.Hour, false)
+		_, err := openClickHouse(backendURL(server.URL, "clickhouse", "db"), Login{}, time.Hour, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -333,7 +333,7 @@ func TestExternalStepFilterIsOptional(t *testing.T) {
 			}
 		}))
 		defer server.Close()
-		b, err := openInfluxDB(backendURL(server.URL, "influxdb", "piper?org=acme"), nil, 0, false)
+		b, err := openInfluxDB(backendURL(server.URL, "influxdb", "piper?org=acme"), Login{}, 0, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -348,7 +348,7 @@ func TestElasticsearchIncompleteSearch(t *testing.T) {
 		_, _ = w.Write([]byte(`{"_shards":{"failed":1},"hits":{"hits":[]}}`))
 	}))
 	defer server.Close()
-	b, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), nil, 0, false)
+	b, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), Login{}, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,15 +375,15 @@ func TestAdaptersPurgeTheMetricsOfRuns(t *testing.T) {
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer server.Close()
-	click, err := openClickHouse(backendURL(server.URL, "clickhouse", "db?metrics_table=m"), nil, 0, false)
+	click, err := openClickHouse(backendURL(server.URL, "clickhouse", "db?metrics_table=m"), Login{}, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	elastic, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), nil, 0, false)
+	elastic, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), Login{}, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	influx, err := openInfluxDB(backendURL(server.URL, "influxdb", "piper?org=acme"), map[string]string{"token": "x"}, 0, false)
+	influx, err := openInfluxDB(backendURL(server.URL, "influxdb", "piper?org=acme"), Login{Token: "x"}, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}

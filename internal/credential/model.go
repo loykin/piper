@@ -7,7 +7,6 @@ type Kind string
 const (
 	KindGeneric Kind = "generic"
 	KindGit     Kind = "git"
-	KindS3      Kind = "s3"
 	KindSlack   Kind = "slack"
 	KindWebhook Kind = "webhook"
 	KindMlflow  Kind = "mlflow"

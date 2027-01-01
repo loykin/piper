@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -145,12 +144,6 @@ func New(cfg Config) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open execution store: %w", err)
 	}
-	// The reserved system project is an execution-plane seed: it owns
-	// system-scoped credentials and has no directory entry.
-	if err := repos.Project.Create(context.Background(), project.SystemID); err != nil {
-		_ = repos.Close()
-		return nil, fmt.Errorf("ensure system project: %w", err)
-	}
 	secretKey := cfg.Server.SecretEncryptionKey
 	if secretKey == "" {
 		if !cfg.Server.AllowInsecureDevKey {
@@ -180,33 +173,11 @@ func New(cfg Config) (*App, error) {
 	statsFallback := statsstore.Fallback{Metrics: repos.Stats, Capabilities: repos.Stats.Capabilities()}
 	stats, err := statsstore.Open(statsstore.Config{
 		SpoolDir: spoolDir, SpoolMaxBytes: cfg.Stats.Spool.MaxBytes,
-		Metrics: statsstore.BackendConfig{URL: cfg.Stats.Metrics.URL, CredentialRef: cfg.Stats.Metrics.CredentialRef, Retention: cfg.Stats.Metrics.Retention, ManageRetention: cfg.Stats.Metrics.ManageRetention},
-		Resolve: func(ctx context.Context, ref string) (map[string]string, error) {
-			value, resolveErr := credentialStore.Resolve(ctx, project.SystemID, ref)
-			return value.Data, resolveErr
-		},
+		Metrics: statsstore.BackendConfig{URL: cfg.Stats.Metrics.URL, Login: statsstore.Login{Username: cfg.Stats.Metrics.Username, Password: cfg.Stats.Metrics.Password, Token: cfg.Stats.Metrics.Token}, Retention: cfg.Stats.Metrics.Retention, ManageRetention: cfg.Stats.Metrics.ManageRetention},
 	}, statsFallback)
 	if err != nil {
-		if !errors.Is(err, statsstore.ErrCredentialUnresolved) {
-			_ = repos.Close()
-			return nil, fmt.Errorf("open statistics store: %w", err)
-		}
-		// The stats backend's credential_ref is configured but the
-		// credential row itself is gone — typically a DB/PVC recovery that
-		// restored an older snapshot than the config on disk. Refusing to
-		// start here would be a dead end: there is no running server left
-		// to log into and recreate the missing credential through. Start
-		// with statistics degraded (writes still land in the local
-		// database) instead, and surface the failure through the same
-		// Capabilities/Health API a live backend outage already uses. An
-		// admin can now log in and recreate the missing credential via
-		// POST /api/system/federation/members/{m}/credentials (see AK write-up,
-		// docs/design/log-metric-storage-backend.md §4) — a plain restart after
-		// that picks it back up on the next Open, rather than the previous
-		// ConfigMap-edit-and-rollout dance needed just to get a server
-		// running at all.
-		slog.Warn("stats backend credential could not be resolved — starting with statistics degraded instead of refusing to start", "err", err)
-		stats = statsstore.NewDegradedStore(statsFallback, err.Error())
+		_ = repos.Close()
+		return nil, fmt.Errorf("open statistics store: %w", err)
 	}
 	servingManager, servingObserver, err := composeServingRuntime(cfg, repos, credentialStore)
 	if err != nil {
@@ -249,23 +220,8 @@ func New(cfg Config) (*App, error) {
 		stopCtx:         stopFn,
 		events:          event.NewHub(),
 	}
-	// Registered here (as opposed to inline in internal/credential) so the
-	// generic credential package stays free of any specific consumer's
-	// knowledge — this closure is Piper's own storage-config awareness.
-	// Checked against the configured (booted) CredentialRef — deleting it
-	// would break credential resolution for the running store and the next
-	// restart alike. See ErrInUse's doc comment.
-	credentialStore.AddInUseChecker(func(_ context.Context, projectID, name string) (string, bool) {
-		if projectID != project.SystemID {
-			return "", false
-		}
-		if strings.TrimSpace(p.cfg.Storage.CredentialRef) == name {
-			return "referenced by the running server's storage.credentialRef", true
-		}
-		return "", false
-	})
 	credentialStore.AddInUseChecker(func(ctx context.Context, projectID, name string) (string, bool) {
-		if repos.Mlflow == nil || projectID == project.SystemID {
+		if repos.Mlflow == nil {
 			return "", false
 		}
 		integrations, err := repos.Mlflow.ListIntegrations(ctx, projectID, listing.Query{})
@@ -337,14 +293,6 @@ func New(cfg Config) (*App, error) {
 		return nil, fmt.Errorf("load alert rules: %w", err)
 	}
 	storageURL := resolveStorageURL(cfg)
-	if strings.TrimSpace(cfg.Storage.CredentialRef) != "" {
-		injected, err := injectStorageCredential(context.Background(), credentialStore, storageURL, cfg.Storage.CredentialRef)
-		if err != nil {
-			_ = repos.Close()
-			return nil, fmt.Errorf("resolve storage credential %q: %w", cfg.Storage.CredentialRef, err)
-		}
-		storageURL = injected
-	}
 	// The artifact store is required: every artifact read and write goes
 	// through it, so the server does not start without one.
 	st, err := storage.Open(storageURL, cfg.Storage.Token)
@@ -854,43 +802,6 @@ func (p *App) Config() Config {
 // ResolveStorageURL derives the effective storage URL from the config.
 // Priority: Storage.URL > file://{output_dir}/store.
 func (cfg Config) ResolveStorageURL() string { return resolveStorageURL(cfg) }
-
-// injectStorageCredential resolves a system-scoped credential and injects its
-// access key material into an s3:// storage URL's query string; the
-// credential must be of kind s3. Other schemes are returned unchanged. Values
-// already present in the URL are not overwritten.
-func injectStorageCredential(ctx context.Context, store *credential.Store, storageURL, credentialRef string) (string, error) {
-	if store == nil {
-		return "", fmt.Errorf("credential store unavailable")
-	}
-	u, err := url.Parse(storageURL)
-	if err != nil {
-		return "", fmt.Errorf("parse storage url: %w", err)
-	}
-
-	q := u.Query()
-	setIfAbsent := func(key, value string) {
-		if value != "" && q.Get(key) == "" {
-			q.Set(key, value)
-		}
-	}
-
-	switch u.Scheme {
-	case storage.SchemeS3:
-		val, err := store.ResolveS3(ctx, project.SystemID, credentialRef)
-		if err != nil {
-			return "", err
-		}
-		setIfAbsent("accessKey", val.Data["access_key_id"])
-		setIfAbsent("secretKey", val.Data["secret_access_key"])
-		setIfAbsent("sessionToken", val.Data["session_token"])
-	default:
-		slog.Warn("storage.credentialRef ignored: scheme does not support credential injection", "scheme", u.Scheme)
-		return storageURL, nil
-	}
-	u.RawQuery = q.Encode()
-	return u.String(), nil
-}
 
 // resolveStorageURL is the internal implementation.
 // Priority: Storage.URL > file://{output_dir}/store (built-in).

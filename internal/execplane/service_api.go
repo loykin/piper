@@ -28,30 +28,40 @@ func (p *App) deployService(ctx context.Context, projectID string, yamlBytes []b
 		return nil, fmt.Errorf("project ID is required")
 	}
 	ctx = project.WithContext(ctx, project.Context{ID: projectID})
-	svc, err := serving.Parse(yamlBytes)
+	svc, model, err := p.prepareService(ctx, projectID, yamlBytes, pinnedRunID)
 	if err != nil {
 		return nil, err
+	}
+	return p.replaceService(ctx, projectID, svc, model, yamlBytes)
+}
+
+// prepareService reads what yamlBytes deploys. It can take minutes: on bare
+// metal it downloads the model.
+func (p *App) prepareService(ctx context.Context, projectID string, yamlBytes []byte, pinnedRunID string) (svc *serving.ModelService, model serving.ResolvedModel, err error) {
+	svc, err = serving.Parse(yamlBytes)
+	if err != nil {
+		return nil, model, err
 	}
 	// Validate, then resolve, then replace: a spec the manager would reject
 	// or a model that does not exist (artifact.ErrNotFound) answers
 	// before the running version is stopped.
 	if err := p.serving.manager.Validate(*svc); err != nil {
-		return nil, err
+		return nil, model, err
 	}
 	ref := svc.Spec.Model
 	if pinnedRunID != "" {
 		if ref.FromArtifact == nil {
-			return nil, fmt.Errorf("service %q serves upload %q; it cannot be pinned to run %s", svc.Metadata.Name, ref.FromUpload, pinnedRunID)
+			return nil, model, fmt.Errorf("service %q serves upload %q; it cannot be pinned to run %s", svc.Metadata.Name, ref.FromUpload, pinnedRunID)
 		}
 		pinned := *ref.FromArtifact
 		pinned.Run = pinnedRunID
 		ref.FromArtifact = &pinned
 	}
-	model, err := p.resolveServiceModel(ctx, projectID, ref)
-	if err != nil {
-		return nil, err
-	}
+	model, err = p.resolveServiceModel(ctx, projectID, ref)
+	return svc, model, err
+}
 
+func (p *App) replaceService(ctx context.Context, projectID string, svc *serving.ModelService, model serving.ResolvedModel, yamlBytes []byte) (*serving.Service, error) {
 	// Manager owns failure marking: it records a runtime start error on the
 	// row it wrote, and a rejected spec writes nothing (and leaves any
 	// running version alone).
@@ -101,7 +111,20 @@ func (p *App) RestartService(ctx context.Context, projectID, name string) error 
 	// The run the service was deployed from, not the YAML's "latest": a
 	// Restart serves the same model. If that run or its artifact is gone the
 	// resolver answers artifact.ErrNotFound.
-	_, err = p.deployService(ctx, projectID, []byte(rec.YAML), rec.RunID)
+	ctx = project.WithContext(ctx, project.Context{ID: projectID})
+	svc, model, err := p.prepareService(ctx, projectID, []byte(rec.YAML), rec.RunID)
+	if err != nil {
+		return err
+	}
+	// Somebody can have deleted or deployed it while its model was read.
+	now, err := p.repos.Serving.Get(ctx, projectID, name)
+	if err != nil {
+		return err
+	}
+	if now == nil || now.YAML != rec.YAML || now.RunID != rec.RunID {
+		return fmt.Errorf("service %q was deleted or deployed again meanwhile", name)
+	}
+	_, err = p.replaceService(ctx, projectID, svc, model, []byte(rec.YAML))
 	return err
 }
 
@@ -141,6 +164,9 @@ func (p *App) restartLostServices(ctx context.Context) {
 				continue
 			}
 			slog.Warn("service could not be started again", "project_id", pr.ID, "name", svc.Name, "err", err)
+			if now, getErr := p.repos.Serving.Get(ctx, pr.ID, svc.Name); getErr != nil || now == nil || !now.IsLost() {
+				continue // deleted or deployed meanwhile, or its start failed and says why
+			}
 			if err := p.serving.manager.Fail(ctx, pr.ID, svc.Name, "could not be started again after Piper restarted: "+err.Error()); err != nil {
 				slog.Warn("record service failure", "project_id", pr.ID, "name", svc.Name, "err", err)
 			}

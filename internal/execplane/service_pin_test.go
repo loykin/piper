@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -75,6 +76,46 @@ func TestServiceRestartKeepsDeployedRun(t *testing.T) {
 	}
 	if got := serviceRunID(t, p, projectID, "predictor"); got != "run-2" {
 		t.Fatalf("run_id after redeploy = %q, want run-2", got)
+	}
+}
+
+// readRuns calls read when a run is looked up, as the model of a service is read.
+type readRuns struct {
+	run.Repository
+	read func()
+}
+
+func (r readRuns) Get(ctx context.Context, projectID, id string) (*run.Run, error) {
+	r.read()
+	return r.Repository.Get(ctx, projectID, id)
+}
+
+// A service deleted while a Restart reads its model stays deleted.
+func TestServiceRestartDoesNotBringBackADeletedService(t *testing.T) {
+	p, driver, router := newServiceModelTestPiper(t)
+	projectID := project.DefaultID
+	seedArtifactRun(t, p, projectID, "run-1", time.Now().UTC())
+	yaml := serviceYAML("predictor", "    from_artifact: {pipeline: train, step: fit, artifact: model, run: latest}")
+	if rec := serve(router, deployRequest(projectID, yaml)); rec.Code != http.StatusCreated {
+		t.Fatalf("deploy = %d %s", rec.Code, rec.Body.String())
+	}
+	deleted := false
+	p.resolver = artifact.NewResolver(readRuns{p.repos.Run, func() {
+		if !deleted {
+			deleted = true
+			if err := p.DeleteService(context.Background(), projectID, "predictor"); err != nil {
+				t.Error(err)
+			}
+		}
+	}}, p.store)
+	if err := p.RestartService(context.Background(), projectID, "predictor"); err == nil || !deleted {
+		t.Errorf("restart = %v, deleted = %t", err, deleted)
+	}
+	if svc, err := p.repos.Serving.Get(context.Background(), projectID, "predictor"); svc != nil || err != nil {
+		t.Errorf("the service is back: %+v, %v", svc, err)
+	}
+	if n, _ := driver.counts(); n != 1 {
+		t.Errorf("started %d times, want 1", n)
 	}
 }
 

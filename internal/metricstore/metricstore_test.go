@@ -2,6 +2,7 @@ package metricstore_test
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
+	"github.com/loykin/piper/internal/store/storetest"
 )
 
 func openTestStore(t *testing.T) *metricstore.DB {
@@ -35,85 +37,19 @@ func queryPoints(t *testing.T, ls *metricstore.DB, runID, step string) []statsst
 	return page.Points
 }
 
+func TestDB_Contract(t *testing.T) {
+	repos, err := execstore.Open(store.DBConfig{Path: filepath.Join(t.TempDir(), "piper.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repos.Close() })
+	storetest.Metrics(t, repos)
+}
+
 func TestDB_EmptyAppend(t *testing.T) {
 	ls := openTestStore(t)
 	if err := ls.AppendMetrics(context.Background(), nil); err != nil {
 		t.Errorf("empty metric append failed: %v", err)
-	}
-}
-
-func TestDB_EventIDsDeduplicateRetries(t *testing.T) {
-	ls := openTestStore(t)
-	metric := statsstore.MetricPoint{EventID: "metric-1", ProjectID: "project-a", RunID: "r1", StepName: "s1", Key: "loss", Value: 1, Ts: time.Now()}
-	for i := 0; i < 2; i++ {
-		if err := ls.AppendMetrics(context.Background(), []statsstore.MetricPoint{metric}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := queryPoints(t, ls, "r1", "s1"); len(got) != 1 || got[0].EventID != "metric-1" {
-		t.Fatalf("deduplicated metrics = %#v", got)
-	}
-}
-
-func TestDB_QueryMetricsFiltersKeysAndPaginates(t *testing.T) {
-	ls := openTestStore(t)
-	base := time.Now().UTC().Add(-time.Hour)
-	for i, key := range []string{"loss", "accuracy", "loss"} {
-		metric := statsstore.MetricPoint{ProjectID: "project-a", RunID: "r1", StepName: "train", Key: key, Value: float64(i), Ts: base.Add(time.Duration(i) * time.Minute)}
-		if err := ls.AppendMetrics(context.Background(), []statsstore.MetricPoint{metric}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	first, err := ls.QueryMetrics(context.Background(), statsstore.MetricQuery{ProjectID: "project-a", RunID: "r1", StepName: "train", Keys: []string{"loss"}, Limit: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(first.Points) != 1 || first.Points[0].Key != "loss" || first.NextCursor == "" {
-		t.Fatalf("first page = %+v", first)
-	}
-	second, err := ls.QueryMetrics(context.Background(), statsstore.MetricQuery{ProjectID: "project-a", RunID: "r1", StepName: "train", Keys: []string{"loss"}, Cursor: first.NextCursor, Limit: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(second.Points) != 1 || second.Points[0].ID <= first.Points[0].ID || second.NextCursor != "" {
-		t.Fatalf("second page = %+v", second)
-	}
-}
-
-func TestDB_PurgeProject(t *testing.T) {
-	ls := openTestStore(t)
-	ctx := context.Background()
-	if err := ls.AppendMetrics(ctx, []statsstore.MetricPoint{{ProjectID: "project-a", RunID: "r1", StepName: "s1", Key: "loss", Value: 1, Ts: time.Now()}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := ls.PurgeProjectMetrics(ctx, "project-a"); err != nil {
-		t.Fatal(err)
-	}
-	if metrics := queryPoints(t, ls, "r1", "s1"); len(metrics) != 0 {
-		t.Fatalf("after purge: metrics=%+v", metrics)
-	}
-}
-
-func TestDB_PurgeRuns(t *testing.T) {
-	ls := openTestStore(t)
-	ctx := context.Background()
-	for _, run := range []string{"r1", "r2", "r3"} {
-		if err := ls.AppendMetrics(ctx, []statsstore.MetricPoint{{ProjectID: "project-a", RunID: run, StepName: "s1", Key: "loss", Value: 1, Ts: time.Now()}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, purge := range []struct {
-		project string
-		left    [3]int
-	}{{"project-b", [3]int{1, 1, 1}}, {"project-a", [3]int{0, 1, 0}}} {
-		if err := ls.PurgeRunMetrics(ctx, purge.project, []string{"r1", "r3", "none"}); err != nil {
-			t.Fatal(err)
-		}
-		for i, run := range []string{"r1", "r2", "r3"} {
-			if got := len(queryPoints(t, ls, run, "s1")); got != purge.left[i] {
-				t.Errorf("after %s: %s has %d metrics, want %d", purge.project, run, got, purge.left[i])
-			}
-		}
 	}
 }
 

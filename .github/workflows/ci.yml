@@ -145,6 +145,9 @@ jobs:
       - name: Run the store tests on a real S3 server
         run: scripts/test-s3.sh
 
+      - name: Run the metric store tests on real servers
+        run: scripts/test-metric-stores.sh clickhouse influxdb
+
   process-notebook-e2e:
     name: Process Notebook E2E
     runs-on: ubuntu-latest

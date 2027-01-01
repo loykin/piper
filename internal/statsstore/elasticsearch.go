@@ -136,7 +136,8 @@ func (b *elasticsearchBackend) QueryMetrics(ctx context.Context, q MetricQuery) 
 }
 func (b *elasticsearchBackend) search(ctx context.Context, index string, query any, out any) error {
 	body, _ := jsonBody(query)
-	data, err := b.http.request(ctx, http.MethodPost, index+"/_search", nil, body, "application/json")
+	// The first write makes the index; before it there is nothing to find.
+	data, err := b.http.request(ctx, http.MethodPost, index+"/_search", url.Values{"ignore_unavailable": {"true"}}, body, "application/json")
 	if err != nil {
 		return err
 	}

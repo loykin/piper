@@ -367,6 +367,8 @@ containers — not mocks — as part of this pass:
 
 ### 8.1 Package-level integration tests
 
+These tests are now one contract for every store (§8.6).
+
 `go test ./internal/statsstore/... -run Docker -v` — `TestDockerElasticsearchIntegration`,
 `TestDockerClickHouseIntegration`, `TestDockerInfluxDBIntegration` — all pass
 against the live containers above (append, query, cursor pagination,
@@ -519,6 +521,11 @@ aspirational.
 
 ### 8.6 What remains unverified / aspirational
 
+- **One contract for every store** replaced the tests of each on 2027-01-01
+  (`statstest.Contract`, `docs/playbooks/backend/testing.md`). SQLite,
+  PostgreSQL, ClickHouse 25.8, InfluxDB 2.7 and Elasticsearch 8.15.0 pass.
+  OpenSearch has not been run; it has no `_ilm`, so `manage_retention` cannot
+  work there as it is.
 - **InfluxDB through a running server** was checked on 2027-01-01 (2.7, bare
   metal): the bucket is made, metrics of a run are read back in order, points
   wait while InfluxDB is down and arrive when it is back, and deleting a

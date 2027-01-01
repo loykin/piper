@@ -96,10 +96,10 @@ func chWhere(projectID, runID, step string, after int64, since, until time.Time)
 		parts = append(parts, "step_name="+chQuote(step))
 	}
 	if !since.IsZero() {
-		parts = append(parts, "ts>=parseDateTime64BestEffort("+chQuote(since.UTC().Format(time.RFC3339Nano))+")")
+		parts = append(parts, "ts>=parseDateTime64BestEffort("+chQuote(since.UTC().Format(time.RFC3339Nano))+",9)")
 	}
 	if !until.IsZero() {
-		parts = append(parts, "ts<=parseDateTime64BestEffort("+chQuote(until.UTC().Format(time.RFC3339Nano))+")")
+		parts = append(parts, "ts<=parseDateTime64BestEffort("+chQuote(until.UTC().Format(time.RFC3339Nano))+",9)")
 	}
 	return strings.Join(parts, " AND ")
 }

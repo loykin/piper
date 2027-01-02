@@ -131,6 +131,66 @@ Then, on the diff:
 
 A rule the user decided earlier is still checked against these. If it fails one, take it back to the user with the finding; don't patch around it.
 
+## Commit review
+
+**Agents must perform this second pass even when no commit is requested.**
+In that case review the working diff and new files without staging them.
+Before editing, run `node scripts/review.mjs guides <planned paths>` to find
+the affected areas. Follow the paths in the code even if the guide misses one.
+
+1. Re-read the request and the actual change without relying on the author's
+   summary. Trace one input through the owner in [components](../architecture/components.md)
+   to a reader outside the change. Inspect deleted tests and alternative entry
+   points. What assumption did the first pass leave unchecked?
+2. Try to remove the most questionable addition. Explain which concrete
+   behavior would break. Look for another owner, a redundant flag, retry,
+   special case or fallback. Apply [the subtraction rule](#reviewing-a-change)
+   before proposing more code.
+3. Predict a counterexample, then try it. For example, delay one upload until a
+   second has succeeded, fail the first and read back the second. For a model
+   refresh, let the older download finish last and check what both services
+   read. Follow failures through cleanup and retry, including state owned by
+   other users. For a bug, compare old and new behavior on the same input.
+4. Correct findings within scope and repeat. Report untested cases and open
+   risks. If a test cannot run, name the missing environment, trace a specific
+   case in code and label it unexecuted. Never invent a result.
+
+### When a commit is requested
+
+The [pre-commit hook](../../.githooks/pre-commit) checks the evidence for the
+exact Git index. Enable it per the [development instructions](../../README.md#development).
+If another tool manages hooks, preserve it and chain the verification command.
+Agents must verify even in clones without an active hook.
+
+1. Stage only the intended changes. Review `git diff --cached`, including
+   removals and moves. If unstaged edits affected your experiment, repeat it
+   against the staged files or state the limitation.
+2. Run `node scripts/review.mjs prepare`. Answer the generated questions in
+   the ignored `.working/commit-review.md`. Keep each answer on one line.
+   Start with a repository path in backticks. Use the actual scope, never
+   paste secrets, and explain any inapplicable part of a question.
+   - `scope` cites a changed file. Area questions cite a file in that area.
+   - `simplify` quotes a short added or removed fragment in backticks.
+   - `impact` quotes a caller or neighbor in backticks. It must exist both
+     before and after the change, except on an initial commit.
+   - `challenge` records the scenario, prediction and observation separated
+     by `=>`. Identify the experiment or trace and the observable result.
+3. Leave `Decision: hold` while a defect is unresolved. Set `Decision: ready`
+   after the second pass. Run `node scripts/review.mjs verify` before committing.
+   If HEAD or the staged tree changes, re-read the diff and use
+   `prepare --replace` to replace the previous notes. Git runs verification
+   again at commit time.
+
+**A blocked commit requires review.** Without explicit user authorization
+for that commit, agents must never use `--no-verify`, `-n`, disable or redirect
+hooks, weaken checks or tests, or use a different commit path to evade review.
+A human can deliberately skip the local hook with `git commit --no-verify`.
+That also skips other applicable verification hooks.
+
+The hook validates the snapshot and supporting references. It cannot judge
+the reasoning or certify test results. It calls no AI service and runs no CI
+suite. Exercise it with `node --test scripts/review.test.mjs`.
+
 ## Before signing off
 
 A feature or fix counts as verified only after the

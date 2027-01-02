@@ -1040,6 +1040,14 @@ the API, if you also want the admin screens.
 
 ## Development
 
+Enable the shared [commit review](docs/playbooks/workflow.md#commit-review)
+once per clone. It applies to both people and coding agents and uses Node 24
+without installing frontend packages. Check for existing custom hooks first.
+
+```bash
+git config --local core.hooksPath .githooks
+```
+
 ```bash
 # Build the UI and binary
 pnpm --dir frontend install

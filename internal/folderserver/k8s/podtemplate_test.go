@@ -35,7 +35,7 @@ func TestDeployStartsFromPodTemplate(t *testing.T) {
 		{Name: "serving", Image: "ignored", Resources: corev1.ResourceRequirements{Limits: limits},
 			VolumeMounts: []corev1.VolumeMount{{Name: "shm", MountPath: "/dev/shm"}}},
 	}
-	if _, err := d.Deploy(context.Background(), spec); err != nil {
+	if _, err := d.Deploy(context.Background(), spec, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	dep, err := client.AppsV1().Deployments("svc-ns").Get(context.Background(), "proj--svc", metav1.GetOptions{})
@@ -79,7 +79,7 @@ func TestDeployPassesOptionsEnv(t *testing.T) {
 		{Name: "API_KEY", ValueFrom: &manifest.EnvVarSource{CredentialRef: &manifest.CredentialRef{Name: "c", Key: "k"}}},
 	}
 	spec.Prepare = [][]string{{"login", "$API_KEY"}}
-	if _, err := d.Deploy(context.Background(), spec); err != nil {
+	if _, err := d.Deploy(context.Background(), spec, nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	dep, _ := client.AppsV1().Deployments("svc-ns").Get(context.Background(), "proj--svc", metav1.GetOptions{})
@@ -121,7 +121,7 @@ func TestDeployStartsFromTheServersDefault(t *testing.T) {
 	plain, own := testSpec("proj", "plain"), testSpec("proj", "own")
 	own.Driver.K8s.PodTemplate.Spec.NodeSelector = map[string]string{"zone": "b"}
 	for name, spec := range map[string]folderserver.Spec{"a": plain, "b": own} {
-		if _, err := d.Deploy(context.Background(), spec); err != nil {
+		if _, err := d.Deploy(context.Background(), spec, nil); err != nil {
 			t.Fatal(err)
 		}
 		dep, err := client.AppsV1().Deployments("svc-ns").Get(context.Background(), "proj--"+spec.Name, metav1.GetOptions{})
@@ -146,7 +146,7 @@ func TestDeploySetsTheWrittenResources(t *testing.T) {
 		Limits: corev1.ResourceList{"amd.com/gpu": resource.MustParse("1")},
 	}}}
 	for want, spec := range map[string]folderserver.Spec{"nvidia.com/gpu=1": gpu, "amd.com/gpu=1 cpu=4": amd} {
-		if _, err := d.Deploy(context.Background(), spec); err != nil {
+		if _, err := d.Deploy(context.Background(), spec, nil); err != nil {
 			t.Fatal(err)
 		}
 		dep, err := client.AppsV1().Deployments("svc-ns").Get(context.Background(), "proj--"+spec.Name, metav1.GetOptions{})
@@ -166,7 +166,7 @@ func TestDeploySetsTheWrittenResources(t *testing.T) {
 	// One that is no quantity is refused before anything is made.
 	wrong := testSpec("proj", "wrong")
 	wrong.Driver.K8s.Resources = manifest.ResourceSpec{GPU: "one"}
-	if _, err := d.Deploy(context.Background(), wrong); err == nil || !strings.Contains(err.Error(), "resources.gpu") {
+	if _, err := d.Deploy(context.Background(), wrong, nil); err == nil || !strings.Contains(err.Error(), "resources.gpu") {
 		t.Errorf("err = %v, want it to name the field", err)
 	}
 	if _, err := client.CoreV1().Secrets("svc-ns").Get(context.Background(), d.accessSecretName("proj", "wrong"), metav1.GetOptions{}); !k8serrors.IsNotFound(err) {

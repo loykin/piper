@@ -221,7 +221,7 @@ func (h *Handler) restartService(c *gin.Context) {
 				httpx.Error(c, http.StatusBadRequest, err.Error())
 				return
 			}
-			if errors.Is(err, run.ErrDeleted) {
+			if errors.Is(err, run.ErrDeleted) || errors.Is(err, ErrNotNewest) {
 				httpx.Error(c, http.StatusConflict, err.Error())
 				return
 			}

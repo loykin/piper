@@ -2,6 +2,7 @@ package execplane
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/serving"
 )
 
 // seedArtifactRun records a successful run of pipeline "train" with a
@@ -116,6 +118,44 @@ func TestServiceRestartDoesNotBringBackADeletedService(t *testing.T) {
 	}
 	if n, _ := driver.counts(); n != 1 {
 		t.Errorf("started %d times, want 1", n)
+	}
+}
+
+// A user deploys while on_success.deploy reads the model of the run that finished:
+// the YAML that it read before does not come back over the user's.
+func TestAutoDeployDoesNotUndoALaterDeploy(t *testing.T) {
+	p, driver, router := newServiceModelTestPiper(t)
+	ctx, projectID := context.Background(), project.DefaultID
+	seedArtifactRun(t, p, projectID, "run-1", time.Now().UTC().Add(-time.Hour))
+	seedArtifactRun(t, p, projectID, "run-2", time.Now().UTC())
+	yaml := serviceYAML("predictor", "    from_artifact: {pipeline: train, step: fit, artifact: model, run: run-1}")
+	if rec := serve(router, deployRequest(projectID, yaml)); rec.Code != http.StatusCreated {
+		t.Fatalf("deploy = %d %s", rec.Code, rec.Body.String())
+	}
+	edited, read := yaml+"# edited\n", false
+	p.resolver = artifact.NewResolver(readRuns{p.repos.Run, func() {
+		if !read {
+			read = true
+			if _, err := p.DeployService(ctx, projectID, []byte(edited)); err != nil {
+				t.Error(err)
+			}
+		}
+	}}, p.store)
+	if err := p.deployRun(ctx, projectID, "predictor", "run-2"); !errors.Is(err, serving.ErrNotNewest) || !read {
+		t.Errorf("auto deploy = %v, read = %t", err, read)
+	}
+	svc, err := p.repos.Serving.Get(ctx, projectID, "predictor")
+	if err != nil || svc.YAML != edited || svc.RunID != "run-1" {
+		t.Errorf("service = %+v, %v; want the user's", svc, err)
+	}
+	if n, _ := driver.counts(); n != 2 {
+		t.Errorf("started %d times, want 2", n)
+	}
+	if err := p.deployRun(ctx, projectID, "predictor", "run-2"); err != nil {
+		t.Fatal(err)
+	}
+	if svc, err := serving.Newest(ctx, p.repos.Serving, projectID, "predictor"); err != nil || svc.YAML != edited || svc.RunID != "run-2" {
+		t.Errorf("service = %+v, %v; want the user's YAML with the new run", svc, err)
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 // runTables says what each table that names a run is to it. A new table with
 // such a column must be added here, or TestEveryTableOfARunIsKnown fails.
 var runTables = map[string]runTable{
-	"services":                  {column: "run_id", use: holdsRun},
+	"service_deployments":       {column: "run_id", use: holdsRun},
 	"tensorboards":              {column: "run_id", use: holdsRun},
 	"steps":                     {column: "run_id", use: partOfRun},
 	"run_metrics":               {column: "run_id", use: partOfRun},
@@ -40,11 +40,11 @@ const (
 )
 
 // ServiceWithModel is the name of a service of the project deployed from the
-// model (services.artifact), or "" when none is.
+// model (service_deployments.artifact), or "" when none is.
 func (r *Repos) ServiceWithModel(ctx context.Context, projectID, model string) (string, error) {
 	var name string
 	err := r.Executor().Run(ctx, store.PrimarySource, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &name, db.Rebind("SELECT name FROM services WHERE project_id=? AND artifact=? ORDER BY name LIMIT 1"), projectID, model)
+		return db.GetContext(ctx, &name, db.Rebind("SELECT name FROM service_deployments WHERE project_id=? AND artifact=? ORDER BY name LIMIT 1"), projectID, model)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil

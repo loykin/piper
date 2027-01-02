@@ -66,12 +66,17 @@ func ListSuite(t *testing.T, repos *execstore.Repos) {
 			return names(func(r *schedule.Schedule) string { return r.Name })(repos.Schedule.List(ctx, p, q))
 		}, "name"},
 		"services": {func(p, n string) error {
-			return repos.Serving.Upsert(ctx, &serving.Service{ProjectID: p, Name: n, Status: serving.StatusRunning, CreatedAt: at, UpdatedAt: at})
+			_, err := repos.Serving.Add(ctx, &serving.Service{ProjectID: p, Name: n, Status: serving.StatusRunning})
+			return err
 		}, func(p string, q listing.Query) (listing.Page[string], error) {
 			return names(func(r *serving.Service) string { return r.Name })(repos.Serving.List(ctx, p, q))
 		}, "name"},
 		"service history": {func(p, n string) error {
-			return repos.Serving.AppendHistory(ctx, &serving.Service{ProjectID: p, Name: n, Status: serving.StatusStopped, CreatedAt: at, UpdatedAt: at})
+			name := "ended-" + n
+			if _, err := repos.Serving.Add(ctx, &serving.Service{ProjectID: p, Name: n, ID: name, Status: serving.StatusStopped}); err != nil {
+				return err
+			}
+			return repos.Serving.Delete(ctx, p, n)
 		}, func(p string, q listing.Query) (listing.Page[string], error) {
 			return names(func(r *serving.ServiceHistory) string { return r.Name })(repos.Serving.ListHistory(ctx, p, q))
 		}, "name"},
@@ -93,7 +98,7 @@ func ListSuite(t *testing.T, repos *execstore.Repos) {
 	}
 	// Bytewise order, which both databases have for these.
 	all := []string{"a_b", "axb", "fit1", "fit2", "p100%", "p100x"}
-	order := []string{"runs", "experiments", "templates", "schedules", "services", "service history", "notebooks", "volumes", "tensorboards"}
+	order := []string{"runs", "experiments", "templates", "schedules", "service history", "services", "notebooks", "volumes", "tensorboards"}
 	if len(order) != len(lists) {
 		t.Fatal("a list is not in the order")
 	}

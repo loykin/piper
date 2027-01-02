@@ -30,6 +30,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/loykin/piper/internal/folderserver"
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/manifest"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
 	"github.com/loykin/piper/internal/workloadlog"
@@ -75,7 +76,7 @@ type Config struct {
 	// ObserveInterval controls how often Observe polls Deployment status.
 	// Zero means 2s.
 	ObserveInterval time.Duration
-	ReportStatus    func(projectID, name, status, reason, endpoint string) error
+	ReportStatus    folderserver.Report
 }
 
 // Driver implements folderserver.Driver directly against a Kubernetes cluster.
@@ -146,9 +147,9 @@ func (d *Driver) ValidateSpec(spec folderserver.Spec) error {
 
 // Deploy creates the server's Service, its Ingress if it has one, and its
 // Deployment, with the access Secret and init container that fetch the folder.
-// Stop has ended any earlier deployment. Returns immediately; its
-// states are reported by Observe.
-func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec) (folderserver.Placement, error) {
+// What it replaces ends before, because these objects have the same names. Returns
+// immediately; its states are reported by Observe.
+func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec, replaces []folderserver.Server) (folderserver.Placement, error) {
 	var none folderserver.Placement
 	projectID, name := spec.ProjectID, spec.Name
 	if spec.Port == 0 {
@@ -200,6 +201,8 @@ func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec) (folderserv
 		podTemplate.Labels = map[string]string{}
 	}
 	maps.Copy(podTemplate.Labels, labels)
+	// Of the pods alone: the selector is the same for every deployment.
+	podTemplate.Labels[k8smanifest.LabelDeployment] = spec.Deployment
 
 	c := k8smanifest.NamedContainer(&podTemplate, d.cfg.Kind)
 	c.Image = spec.Driver.K8s.Image
@@ -256,6 +259,9 @@ func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec) (folderserv
 			Template: podTemplate,
 		},
 	}
+	if err := d.end(ctx, replaces, history.ReasonReplaced); err != nil {
+		return none, err
+	}
 	if err := k8smanifest.UpsertSecret(ctx, d.cfg.Client, ns, accessSecret, labels, secretData); err != nil {
 		return none, fmt.Errorf("k8sdriver: %w", err)
 	}
@@ -281,9 +287,23 @@ func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec) (folderserv
 	}, nil
 }
 
-// Stop deletes the server's Service and its Ingress, waits until they are gone,
+// Stop implements folderserver.Driver.
+func (d *Driver) Stop(ctx context.Context, deployments []folderserver.Server) error {
+	return d.end(ctx, deployments, "")
+}
+
+func (d *Driver) end(ctx context.Context, deployments []folderserver.Server, reason string) error {
+	for _, s := range deployments {
+		if err := d.endOne(ctx, s, reason); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// endOne deletes the server's Service and its Ingress, waits until they are gone,
 // then deletes its Deployment and access Secret and reports it stopped.
-func (d *Driver) Stop(ctx context.Context, s folderserver.Server) error {
+func (d *Driver) endOne(ctx context.Context, s folderserver.Server, reason string) error {
 	name := d.objectName(s.ProjectID, s.Name)
 	ns, err := storedNamespace(s)
 	if err != nil {
@@ -300,7 +320,17 @@ func (d *Driver) Stop(ctx context.Context, s folderserver.Server) error {
 	if err := d.cfg.Client.CoreV1().Secrets(ns).Delete(ctx, d.accessSecretName(s.ProjectID, s.Name), metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
 		return err
 	}
-	return d.cfg.ReportStatus(s.ProjectID, s.Name, folderserver.StatusStopped, "", "")
+	return d.report(s, folderserver.StatusStopped, reason)
+}
+
+// report drops what has no row: it was deleted, or is not this installation's.
+func (d *Driver) report(s folderserver.Server, status, reason string) error {
+	err := d.cfg.ReportStatus(s, status, reason)
+	if errors.Is(err, folderserver.ErrNotFound) {
+		slog.Debug("k8sdriver: workload has no row", "project_id", s.ProjectID, "name", s.Name, "deployment", s.Deployment)
+		return nil
+	}
+	return err
 }
 
 // storedNamespace is where Deploy put s. The YAML says it also when Deploy
@@ -427,11 +457,8 @@ func (d *Driver) observeOnce(ctx context.Context) {
 			if projectID == "" || name == "" {
 				continue
 			}
-			if err := d.cfg.ReportStatus(projectID, name, status, reason, ""); err != nil {
-				if errors.Is(err, folderserver.ErrNotFound) {
-					slog.Debug("k8sdriver: workload has no row", "project_id", projectID, "name", name, "namespace", ns, "deployment", deployment.Name)
-					continue
-				}
+			s := folderserver.Server{ProjectID: projectID, Name: name, Deployment: deployment.Spec.Template.Labels[k8smanifest.LabelDeployment]}
+			if err := d.report(s, status, reason); err != nil {
 				slog.Warn("k8sdriver: report status failed", "name", name, "status", status, "err", err)
 			}
 		}

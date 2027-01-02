@@ -16,12 +16,14 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/loykin/piper/internal/folderserver"
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/manifest"
+	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
 	"github.com/loykin/piper/internal/proto"
 )
 
 type statusReport struct {
-	projectID, name, status, reason, endpoint string
+	projectID, name, deployment, status, reason string
 }
 
 // testConfig has the names of the serving instance.
@@ -32,7 +34,7 @@ func testConfig(client kubernetes.Interface) Config {
 		SecretPrefix: "piper-svc-",
 		Namespaces:   []string{"svc-ns"},
 		Client:       client,
-		ReportStatus: func(string, string, string, string, string) error { return nil },
+		ReportStatus: func(folderserver.Server, string, string) error { return nil },
 	}
 }
 
@@ -42,8 +44,8 @@ func newTestDriver(t *testing.T, client kubernetes.Interface, observeInterval ti
 	cfg := testConfig(client)
 	cfg.ArtifactFetcherImage = "piper:test"
 	cfg.ObserveInterval = observeInterval
-	cfg.ReportStatus = func(projectID, name, status, reason, endpoint string) error {
-		reports <- statusReport{projectID, name, status, reason, endpoint}
+	cfg.ReportStatus = func(s folderserver.Server, status, reason string) error {
+		reports <- statusReport{s.ProjectID, s.Name, s.Deployment, status, reason}
 		return nil
 	}
 	d, err := New(cfg)
@@ -112,7 +114,7 @@ func TestDeployCreatesDeploymentAndService(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, _ := newTestDriver(t, client, time.Second)
 
-	svc, err := d.Deploy(context.Background(), testSpec("proj", "svc"))
+	svc, err := d.Deploy(context.Background(), testSpec("proj", "svc"), nil)
 	if err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
@@ -148,7 +150,7 @@ func TestDeployCreatesDeploymentAndService(t *testing.T) {
 func TestDeployFetchesThroughStoreWithAccessSecretOnInitOnly(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, _ := newTestDriver(t, client, time.Second)
-	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc")); err != nil {
+	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 
@@ -230,7 +232,7 @@ func TestDeployRequiresArtifactFetcherImage(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc")); err == nil {
+	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), nil); err == nil {
 		t.Fatal("expected error when ArtifactFetcherImage is unset")
 	}
 }
@@ -240,7 +242,7 @@ func TestDeployRejectsFolderWithoutFetch(t *testing.T) {
 	for _, folder := range []folderserver.Folder{{}, {HostDir: "/srv/store/projects/proj/uploads/u1"}} {
 		spec := testSpec("proj", "svc")
 		spec.Folder = folder
-		if _, err := d.Deploy(context.Background(), spec); err == nil {
+		if _, err := d.Deploy(context.Background(), spec, nil); err == nil {
 			t.Fatalf("Deploy(%+v) succeeded without a fetch plan", folder)
 		}
 	}
@@ -250,7 +252,7 @@ func TestDeployRejectsDisallowedNamespace(t *testing.T) {
 	d, _ := newTestDriver(t, fake.NewSimpleClientset(), time.Second)
 	spec := testSpec("proj", "svc")
 	spec.Driver.K8s.Namespace = "other-ns"
-	if _, err := d.Deploy(context.Background(), spec); err == nil {
+	if _, err := d.Deploy(context.Background(), spec, nil); err == nil {
 		t.Fatal("expected error for disallowed namespace")
 	}
 }
@@ -284,11 +286,11 @@ func TestStopDeletesDeploymentServiceAndSecret(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, _ := newTestDriver(t, client, time.Second)
 
-	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc")); err != nil {
+	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 
-	if err := d.Stop(context.Background(), testServer); err != nil {
+	if err := d.Stop(context.Background(), []folderserver.Server{testServer}); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 
@@ -306,7 +308,7 @@ func TestStopDeletesDeploymentServiceAndSecret(t *testing.T) {
 
 func TestStopUnknownServiceIsNotError(t *testing.T) {
 	d, _ := newTestDriver(t, fake.NewSimpleClientset(), time.Second)
-	if err := d.Stop(context.Background(), folderserver.Server{ProjectID: "proj", Name: "missing", YAML: testYAML}); err != nil {
+	if err := d.Stop(context.Background(), []folderserver.Server{{ProjectID: "proj", Name: "missing", YAML: testYAML}}); err != nil {
 		t.Fatalf("Stop on unknown service: %v", err)
 	}
 }
@@ -315,7 +317,7 @@ func TestObserveReportsRunningOnceReady(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, reports := newTestDriver(t, client, 30*time.Millisecond)
 
-	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc")); err != nil {
+	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 
@@ -385,7 +387,7 @@ func TestObserveRetriesMissingDBService(t *testing.T) {
 	})
 	calls, rowExists := 0, false
 	cfg := testConfig(client)
-	cfg.ReportStatus = func(string, string, string, string, string) error {
+	cfg.ReportStatus = func(folderserver.Server, string, string) error {
 		calls++
 		if !rowExists {
 			return folderserver.ErrNotFound
@@ -428,7 +430,7 @@ func TestObserveReportsARedeployedService(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, reports := newTestDriver(t, client, time.Hour)
 	for i := range 2 {
-		_, err := d.Deploy(ctx, testSpec("proj", "svc"))
+		_, err := d.Deploy(ctx, testSpec("proj", "svc"), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -440,7 +442,7 @@ func TestObserveReportsARedeployedService(t *testing.T) {
 		if r := <-reports; r.status != folderserver.StatusRunning {
 			t.Fatalf("deployment %d: status = %q, want running", i+1, r.status)
 		}
-		if err := d.Stop(ctx, testServer); err != nil {
+		if err := d.Stop(ctx, []folderserver.Server{testServer}); err != nil {
 			t.Fatal(err)
 		}
 		if r := <-reports; r.status != folderserver.StatusStopped {
@@ -455,7 +457,7 @@ func TestObserveDoesNotReviveAStoppedService(t *testing.T) {
 	ctx := context.Background()
 	client := fake.NewSimpleClientset()
 	d, reports := newTestDriver(t, client, time.Hour)
-	_, err := d.Deploy(ctx, testSpec("proj", "svc"))
+	_, err := d.Deploy(ctx, testSpec("proj", "svc"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,13 +466,13 @@ func TestObserveDoesNotReviveAStoppedService(t *testing.T) {
 	report := d.cfg.ReportStatus
 	stopDone := make(chan error, 1)
 	var once sync.Once
-	d.cfg.ReportStatus = func(projectID, name, status, reason, endpoint string) error {
+	d.cfg.ReportStatus = func(s folderserver.Server, status, reason string) error {
 		// The tick has its list; a stop arrives now.
 		once.Do(func() {
-			go func() { stopDone <- d.Stop(ctx, testServer) }()
+			go func() { stopDone <- d.Stop(ctx, []folderserver.Server{testServer}) }()
 			time.Sleep(50 * time.Millisecond)
 		})
-		return report(projectID, name, status, reason, endpoint)
+		return report(s, status, reason)
 	}
 	d.observeOnce(ctx)
 	if err := <-stopDone; err != nil {
@@ -488,7 +490,7 @@ func TestObserveDoesNotReviveAStoppedService(t *testing.T) {
 func TestObserveReportsWhyAServiceFailed(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, reports := newTestDriver(t, client, 30*time.Millisecond)
-	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc")); err != nil {
+	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), nil); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	dep, err := client.AppsV1().Deployments("svc-ns").Get(context.Background(), "proj--svc", metav1.GetOptions{})
@@ -529,7 +531,7 @@ func TestDeployHandsTheHealthCheckToAStartupProbe(t *testing.T) {
 		d, _ := newTestDriver(t, client, time.Hour)
 		spec := testSpec("proj", "svc")
 		spec.HealthPath = path
-		if _, err := d.Deploy(context.Background(), spec); err != nil {
+		if _, err := d.Deploy(context.Background(), spec, nil); err != nil {
 			t.Fatal(err)
 		}
 		dep, err := client.AppsV1().Deployments("svc-ns").Get(context.Background(), "proj--svc", metav1.GetOptions{})
@@ -564,8 +566,8 @@ func TestTwoInstancesSideBySide(t *testing.T) {
 		in := &instance{name: name, secret: secret}
 		cfg := testConfig(client)
 		cfg.Kind, cfg.ObjectName, cfg.SecretPrefix, cfg.ArtifactFetcherImage = kind, objectName, prefix, "piper:test"
-		cfg.ReportStatus = func(projectID, name, status, _, _ string) error {
-			in.reports = append(in.reports, projectID+"/"+name+" "+status)
+		cfg.ReportStatus = func(s folderserver.Server, status, _ string) error {
+			in.reports = append(in.reports, s.ProjectID+"/"+s.Name+" "+status)
 			return nil
 		}
 		d, err := New(cfg)
@@ -573,7 +575,7 @@ func TestTwoInstancesSideBySide(t *testing.T) {
 			t.Fatal(err)
 		}
 		in.Driver = d
-		if _, err := d.Deploy(ctx, testSpec("proj", "svc")); err != nil {
+		if _, err := d.Deploy(ctx, testSpec("proj", "svc"), nil); err != nil {
 			t.Fatal(err)
 		}
 		return in
@@ -600,7 +602,7 @@ func TestTwoInstancesSideBySide(t *testing.T) {
 	for _, in := range []*instance{a, b} {
 		in.observeOnce(ctx)
 	}
-	if err := a.Stop(ctx, testServer); err != nil {
+	if err := a.Stop(ctx, []folderserver.Server{testServer}); err != nil {
 		t.Fatal(err)
 	}
 	if exists(a) || !exists(b) {
@@ -614,5 +616,56 @@ func TestTwoInstancesSideBySide(t *testing.T) {
 	}
 	if want := []string{"proj/svc starting", "proj/svc starting"}; !slices.Equal(b.reports, want) {
 		t.Fatalf("reports of the other = %q, want %q", b.reports, want)
+	}
+}
+
+// What a deployment replaces ends first, and each report says which one it is about.
+func TestDeployReplaces(t *testing.T) {
+	ctx := t.Context()
+	client := fake.NewSimpleClientset()
+	d, reports := newTestDriver(t, client, time.Hour)
+	deploy := func(id string, replaces ...folderserver.Server) {
+		t.Helper()
+		spec := testSpec("proj", "svc")
+		spec.Deployment = id
+		if _, err := d.Deploy(ctx, spec, replaces); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(deployment, status, reason string) {
+		t.Helper()
+		if r := <-reports; r != (statusReport{"proj", "svc", deployment, status, reason}) {
+			t.Fatalf("report = %+v, want %s %s %q", r, deployment, status, reason)
+		}
+	}
+	deploy("") // from before deployments had ids
+	setReady(t, client)
+	d.observeOnce(ctx)
+	want("", folderserver.StatusRunning, "")
+	deploy("two", testServer)
+	want("", folderserver.StatusStopped, history.ReasonReplaced)
+	d.observeOnce(ctx)
+	want("two", folderserver.StatusStarting, "")
+	deployment, err := client.AppsV1().Deployments("svc-ns").Get(ctx, "proj--svc", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := deployment.Spec.Selector.MatchLabels[k8smanifest.LabelDeployment]; ok {
+		t.Fatal("the id is in the selector, which cannot change")
+	}
+
+	// A version that cannot be made leaves the one that runs alone.
+	two := testServer
+	two.Deployment = "two"
+	spec := testSpec("proj", "svc")
+	spec.Driver.K8s.Resources.Memory = "much"
+	if _, err := d.Deploy(ctx, spec, []folderserver.Server{two}); err == nil {
+		t.Fatal("deployed")
+	}
+	if len(reports) != 0 {
+		t.Fatalf("reports = %+v", <-reports)
+	}
+	if _, err := client.AppsV1().Deployments("svc-ns").Get(ctx, "proj--svc", metav1.GetOptions{}); err != nil {
+		t.Fatal(err)
 	}
 }

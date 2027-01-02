@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
@@ -21,16 +22,8 @@ func (m *Manager) HandleRunSuccess(ctx context.Context, runID string, pl *pipeli
 	}
 	trigger := pl.Spec.OnSuccess.Deploy
 	projectContext, _ := project.FromContext(ctx)
-	svc, err := m.deps.ServingRepo.Get(ctx, projectContext.ID, trigger.Service)
-	if err != nil || svc == nil {
-		return
-	}
-	if svc.YAML == "" {
-		return
-	}
-	// Re-deploy the stored YAML unchanged, pinned to the run that just
-	// finished (overview A3).
-	if _, err := m.deps.DeployService(ctx, projectContext.ID, []byte(svc.YAML), runID); err != nil {
+	err := m.deps.DeployRun(ctx, projectContext.ID, trigger.Service, runID)
+	if err != nil && !errors.Is(err, folderserver.ErrNotFound) { // nobody has deployed it yet
 		slog.Warn("auto-deploy on run success failed", "run_id", runID, "service", trigger.Service, "err", err)
 	}
 }

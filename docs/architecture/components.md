@@ -346,26 +346,28 @@ Notebook servers, volumes, history, proxy and agent (MCP) executions.
 
 ### serving
 Model services.
-- **Does**: validates and deploys a ModelService, archives the version a
-  redeploy replaces with its end status (`internal/history`), stops/restarts; `StatusSink` applies driver reports. A deploy
+- **Does**: keeps the deployments of each service. The newest is what is wanted, and a deploy adds
+  one; one is there until the driver says that it has ended, and goes to the history when there is a newer
+  one; a service is `running` while one of them is. `Manager` puts the commands for a service in order, the
+  driver replaces one deployment by another, `StatusSink` writes what it reports of each. A deploy
   resolves `from_artifact.run` (`latest` or an id) once and records it in
-  `services.run_id`; Restart redeploys the stored YAML pinned to that run,
+  the deployment's `run_id`; Restart redeploys the stored YAML pinned to that run,
   and `on_success.deploy` pins the run that just finished. Only
   `POST /services` re-resolves `latest`; it answers 409 for a name in use
   unless the request says `?replace=true`. The
-  driver reports `stopped` when it has stopped a service (`failed` stays
+  driver reports `stopped` when it has stopped a deployment (`failed` stays
   `failed`); there is no `stopping` status.
-- **Owns**: `services`, `service_history`; Deployments / containers / processes, with
+- **Owns**: `service_deployments` with the view `services`, `service_history`; Deployments / containers / processes, with
   what `run.prepare` installs in them;
   on k8s, one Service and, when the user asks for one, one Ingress per service;
   on baremetal, the PID, meta and log files and the work directory `internal/hostserver` keeps in
   `server.data_dir/serving-processes/`, which `Recover` adopts at startup;
   a service that ended while Piper was not running is started again then.
-  Manager writes rows and runtime fields (`Upsert`, `SetRuntime`);
-  the sink writes status+reason+endpoint only (`SetStatusEndpoint`).
+  Manager adds and deletes rows and writes the runtime fields (`Add`, `Delete`, `SetRuntime`);
+  the sink writes status and reason only (`SetStatus`, `End`).
 - **Interfaces**: an instance of `folderserver.Driver`, whose drivers run a program
   over a stored folder and know nothing of models (`ValidateSpec`, the runtime's only
-  gate; `Deploy` with a `folderserver.Spec` that Manager makes of the ModelService,
+  gate; `Deploy` in place of the older deployments, with a `folderserver.Spec` that Manager makes of the ModelService,
   with the folder from `access.HostFolders` / `FetchFolders`: a host folder for
   baremetal/docker or a `/store` fetch for k8s; `Logs`, see
   [logs-metrics](#logs-metrics)); resolves `from_artifact` /
@@ -766,7 +768,7 @@ these must say how it avoids making it worse.
 | State | Writers | Note |
 |---|---|---|
 | `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `internal/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `StartRun`; `internal/notebook/manager.go`) | Split by column, as designed: a report writes the status and its reason, `Manager` what `Driver.Start` returned. `Manager` writes `starting` and nothing after it; `FinishRun` ends only a live run, so `failed` keeps its reason |
-| `services` | `Manager` (`Upsert`, `SetRuntime`); `StatusSink` (`SetStatusEndpoint`) | Split by column, as designed: after the row is written `starting`, only the sink writes `status` |
+| `service_deployments` | `Manager` (`Add`, `SetRuntime`, `Delete`); `StatusSink` (`SetStatus`, `End`) | Split by column, as designed: after the row is written `starting`, only the sink writes `status` |
 | `projects/<p>/runs/<pipeline>/<run>/…` artifact keys | agent writes (`uploadOutputs`); a docker/k8s workload of project `p` through `/store` PUT (`access.Tokens.RegisterStore`); `internal/execplane/artifacts.go` deletes (`objectkey.Run`); project delete removes `objectkey.Project` | Keys built only in `internal/objectkey`. A baremetal step runs as the server's OS user and is not isolated (overview §3.3) |
 | `alert_rules`, `schedules` | Config columns by the handler; runtime columns by the engine / runlifecycle | Split by column, as designed |
 

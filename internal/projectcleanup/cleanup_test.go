@@ -156,6 +156,7 @@ func (d *fakeNotebookDriver) DeprovisionVolume(context.Context, *notebook.Notebo
 // ---- serving fakes ----
 
 type fakeServiceRepo struct {
+	serving.Repository
 	services   map[string]*serving.Service
 	listCalled bool
 }
@@ -168,29 +169,15 @@ func newFakeServiceRepo(svcs ...*serving.Service) *fakeServiceRepo {
 	return &fakeServiceRepo{services: m}
 }
 func (r *fakeServiceRepo) key(projectID, name string) string { return projectID + "/" + name }
-func (r *fakeServiceRepo) Create(_ context.Context, svc *serving.Service) error {
-	r.services[r.key(svc.ProjectID, svc.Name)] = svc
-	return nil
-}
 func (r *fakeServiceRepo) Get(_ context.Context, projectID, name string) (*serving.Service, error) {
 	return r.services[r.key(projectID, name)], nil
 }
-func (r *fakeServiceRepo) Update(_ context.Context, svc *serving.Service) error {
-	r.services[r.key(svc.ProjectID, svc.Name)] = svc
-	return nil
-}
-func (r *fakeServiceRepo) Upsert(_ context.Context, svc *serving.Service) error {
-	r.services[r.key(svc.ProjectID, svc.Name)] = svc
-	return nil
-}
-func (r *fakeServiceRepo) SetStatusEndpoint(_ context.Context, projectID, name, status, _, endpoint string) error {
-	if s, ok := r.services[r.key(projectID, name)]; ok {
-		s.Status = status
-		s.Endpoint = endpoint
+func (r *fakeServiceRepo) Deployments(_ context.Context, projectID, name string) ([]*serving.Service, error) {
+	if s := r.services[r.key(projectID, name)]; s != nil {
+		return []*serving.Service{s}, nil
 	}
-	return nil
+	return nil, nil
 }
-func (r *fakeServiceRepo) SetRuntime(context.Context, *serving.Service) error { return nil }
 func (r *fakeServiceRepo) List(_ context.Context, projectID string, _ listing.Query) (listing.Page[*serving.Service], error) {
 	r.listCalled = true
 	var out []*serving.Service
@@ -205,10 +192,6 @@ func (r *fakeServiceRepo) Delete(_ context.Context, projectID, name string) erro
 	delete(r.services, r.key(projectID, name))
 	return nil
 }
-func (r *fakeServiceRepo) AppendHistory(context.Context, *serving.Service) error { return nil }
-func (r *fakeServiceRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*serving.ServiceHistory], error) {
-	return listing.Page[*serving.ServiceHistory]{}, nil
-}
 
 type fakeServiceDriver struct {
 	stopErr error
@@ -216,14 +199,14 @@ type fakeServiceDriver struct {
 
 func (d *fakeServiceDriver) ValidateSpec(folderserver.Spec) error { return nil }
 
-func (d *fakeServiceDriver) Deploy(context.Context, folderserver.Spec) (folderserver.Placement, error) {
+func (d *fakeServiceDriver) Deploy(context.Context, folderserver.Spec, []folderserver.Server) (folderserver.Placement, error) {
 	return folderserver.Placement{}, errors.New("not implemented")
 }
 func (*fakeServiceDriver) Logs(context.Context, folderserver.Server, string, bool, func(workloadlog.Line) error) error {
 	return nil
 }
 func (*fakeServiceDriver) RemoveLog(context.Context, folderserver.Server) error { return nil }
-func (d *fakeServiceDriver) Stop(context.Context, folderserver.Server) error    { return d.stopErr }
+func (d *fakeServiceDriver) Stop(context.Context, []folderserver.Server) error  { return d.stopErr }
 
 // ---- tensorboard fake ----
 

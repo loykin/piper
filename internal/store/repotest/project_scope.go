@@ -43,12 +43,13 @@ func ProjectDeleteSuite(t *testing.T, r ProjectDeleteRepos) {
 		if err := r.Projects.Create(ctx, id); err != nil {
 			t.Fatalf("Create project %s: %v", id, err)
 		}
+		_, serviceErr := r.Services.Add(ctx, &serving.Service{ProjectID: id, Name: "svc", Status: serving.StatusStopped})
 		tpl := &template.Template{ProjectID: id, ID: "tpl-" + id, Name: "p", Version: 1, YAML: "metadata:\n  name: p\n", Tags: []string{}}
 		for name, err := range map[string]error{
 			"run":         r.Runs.Create(ctx, &run.Run{ID: "run-" + id, ProjectID: id, PipelineName: "p", Status: run.StatusSuccess, StartedAt: now}),
 			"step":        r.Steps.Upsert(ctx, &run.Step{ProjectID: id, RunID: "run-" + id, StepName: "train", Status: "success"}),
 			"template":    r.Templates.Create(ctx, tpl),
-			"service":     r.Services.Upsert(ctx, &serving.Service{ProjectID: id, Name: "svc", Status: serving.StatusStopped}),
+			"service":     serviceErr,
 			"tensorboard": r.TensorBoards.Create(ctx, &tensorboard.TensorBoard{ProjectID: id, Name: "tb", Status: tensorboard.StatusStopped}),
 			"notebook":    r.Notebooks.Create(ctx, &notebook.NotebookServer{ProjectID: id, Name: "nb", Status: notebook.StatusStopped}),
 			"volume":      r.Volumes.Create(ctx, &notebook.NotebookVolume{ProjectID: id, ID: "vol-" + id, Label: "v", Status: notebook.VolumeStatusReleased}),

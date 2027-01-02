@@ -357,7 +357,7 @@ func TestMemberTunnelDeleteProjectEndToEnd(t *testing.T) {
 	if err := memberP.repos.Notebook.Create(ctx, &notebook.NotebookServer{ProjectID: projectID, Name: "nb", Status: notebook.StatusStopped, CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if err := memberP.repos.Serving.Upsert(ctx, &serving.Service{ProjectID: projectID, Name: "svc", RunID: "run-1", Artifact: "model", Status: serving.StatusStopped, CreatedAt: now, UpdatedAt: now}); err != nil {
+	if _, err := memberP.repos.Serving.Add(ctx, &serving.Service{ProjectID: projectID, Name: "svc", RunID: "run-1", Artifact: "model", Status: serving.StatusStopped, CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{objectkey.Artifact(projectID, "run-1", "train", "model") + "/w.bin", objectkey.Upload(projectID, "model") + "w.bin"} {

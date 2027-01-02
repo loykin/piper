@@ -189,7 +189,7 @@ func (d *Driver) RemoveLog(_ context.Context, nb *notebook.NotebookServer) error
 
 // Stop implements notebook.Driver.
 func (d *Driver) Stop(ctx context.Context, nb *notebook.NotebookServer) error {
-	return d.runtime.Stop(ctx, nb.ProjectID, nb.Name)
+	return d.runtime.Stop(ctx, hostserver.Server{ProjectID: nb.ProjectID, Name: nb.Name}, "")
 }
 
 // Recover takes over the notebook servers that a former Piper started.

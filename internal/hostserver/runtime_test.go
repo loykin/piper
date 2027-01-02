@@ -196,7 +196,7 @@ func TestStopEndsTheServerInEveryState(t *testing.T) {
 				startedAtStop = len(f.engine.Started())
 				f.engine.OnStop = func(hostserver.Server) { t.Error("the engine was asked to stop one that does not run") }
 			}
-			if err := f.Stop(t.Context(), s.ProjectID, s.Name); err != nil {
+			if err := f.Stop(t.Context(), s, ""); err != nil {
 				t.Fatal(err)
 			}
 			if len(f.reports) == 0 {
@@ -226,7 +226,7 @@ func TestLateExitIsNotTheNextServers(t *testing.T) {
 	f.start(s)
 	f.want(hostserver.StatusRunning)
 	late := f.engine.OnExit(s.ProjectID, s.Name)
-	if err := f.Stop(t.Context(), s.ProjectID, s.Name); err != nil {
+	if err := f.Stop(t.Context(), s, ""); err != nil {
 		t.Fatal(err)
 	}
 	for len(f.reports) > 0 {
@@ -251,7 +251,7 @@ func TestNameIsTakenUntilTheStopIsOver(t *testing.T) {
 	stopping, release := make(chan struct{}), make(chan struct{})
 	f.engine.OnStop = func(hostserver.Server) { stopping <- struct{}{}; <-release }
 	stopped := make(chan error, 2)
-	stop := func() { stopped <- f.Stop(t.Context(), s.ProjectID, s.Name) }
+	stop := func() { stopped <- f.Stop(t.Context(), s, "") }
 	go stop()
 	<-stopping
 	go stop() // a second one, which must not reach the next server
@@ -265,8 +265,8 @@ func TestNameIsTakenUntilTheStopIsOver(t *testing.T) {
 		if err := <-stopped; err != nil {
 			t.Fatal(err)
 		}
+		f.want(hostserver.StatusStopped)
 	}
-	f.want(hostserver.StatusStopped)
 	if n := len(stopping); n != 0 {
 		t.Fatalf("%d more stops reached the engine", n)
 	}
@@ -285,7 +285,7 @@ func TestFailedStopKeepsTheServerActive(t *testing.T) {
 	f.want(hostserver.StatusRunning)
 	broken := errors.New("stop failed")
 	f.engine.FailStops(broken)
-	if err := f.Stop(t.Context(), s.ProjectID, s.Name); !errors.Is(err, broken) {
+	if err := f.Stop(t.Context(), s, ""); !errors.Is(err, broken) {
 		t.Fatalf("Stop = %v", err)
 	}
 	f.quiet(50 * time.Millisecond)
@@ -311,7 +311,7 @@ func TestFailedStopOfAStartingServer(t *testing.T) {
 			f.awaitStarted(1)
 			broken := errors.New("daemon unavailable")
 			f.engine.FailStops(broken)
-			if err := f.Stop(t.Context(), s.ProjectID, s.Name); !errors.Is(err, broken) {
+			if err := f.Stop(t.Context(), s, ""); !errors.Is(err, broken) {
 				t.Fatalf("Stop = %v", err)
 			}
 			f.engine.FailStops(nil)
@@ -397,7 +397,7 @@ func TestRecoveredServerRunsWhenItAnswers(t *testing.T) {
 	if r := f.want(hostserver.StatusRunning); r.server != s {
 		t.Fatalf("report = %+v", r)
 	}
-	if err := f.Stop(t.Context(), s.ProjectID, s.Name); err != nil {
+	if err := f.Stop(t.Context(), s, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.want(hostserver.StatusStopped)
@@ -433,5 +433,49 @@ func TestRecoveredEndsHaveNoOutput(t *testing.T) {
 	}
 	if got := f.Active(); len(got) != 0 {
 		t.Fatalf("active = %+v", got)
+	}
+}
+
+// A stop is of one deployment: a later one of the same name runs on.
+func TestStopOfAnEarlierDeployment(t *testing.T) {
+	f := newFixture(t)
+	s := f.server("a")
+	s.Deployment = "second"
+	f.engine.Found = []hostserver.Server{s}
+	if err := f.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	first := s
+	first.Deployment = "first"
+	if err := f.Stop(t.Context(), first, "replaced"); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.want(hostserver.StatusStopped); r.server.Deployment != "first" || r.reason != "replaced" {
+		t.Fatalf("report = %+v", r)
+	}
+	if got := f.Active(); !slices.Equal(got, []hostserver.Server{s}) {
+		t.Fatalf("active = %+v", got)
+	}
+}
+
+// Piper ends a server that is late while somebody stops it: it failed, and that is
+// not the last report, or nobody would know that it is over.
+func TestStopOfAServerThatIsEndedForBeingLate(t *testing.T) {
+	f := newFixture(t)
+	s := f.server("a")
+	stopping, release := make(chan struct{}), make(chan struct{})
+	f.engine.OnStop = func(hostserver.Server) { close(stopping); <-release }
+	f.launch(s, ready, hostserver.Launch{ReadyTimeout: 50 * time.Millisecond}, false)
+	<-stopping
+	stopped := make(chan error, 1)
+	go func() { stopped <- f.Stop(t.Context(), s, "replaced") }()
+	time.Sleep(50 * time.Millisecond) // it waits for the name by now
+	close(release)
+	f.want(hostserver.StatusFailed)
+	if r := f.want(hostserver.StatusStopped); r.reason != "replaced" {
+		t.Fatalf("report = %+v", r)
+	}
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
 	}
 }

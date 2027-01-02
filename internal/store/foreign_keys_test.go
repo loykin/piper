@@ -181,8 +181,11 @@ func TestProjectDeleteDoesNotCascadeToHistory(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 	recordNotebookRun(t, repos, proj.ID, "nb")
-	if err := repos.Serving.AppendHistory(ctx, &serving.Service{ProjectID: proj.ID, Name: "svc", Status: "stopped", CreatedAt: time.Now().UTC()}); err != nil {
-		t.Fatalf("append service history: %v", err)
+	if _, err := repos.Serving.Add(ctx, &serving.Service{ProjectID: proj.ID, Name: "svc", Status: "stopped"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repos.Serving.Delete(ctx, proj.ID, "svc"); err != nil {
+		t.Fatal(err)
 	}
 
 	if err := repos.Project.Delete(ctx, proj.ID); err != nil {

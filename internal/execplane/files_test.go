@@ -63,7 +63,7 @@ func seedRun(t *testing.T, p *App, id, status string, age time.Duration) {
 func seedService(t *testing.T, p *App, name, status, runID, label string) {
 	t.Helper()
 	now := time.Now().UTC()
-	if err := p.repos.Serving.Upsert(context.Background(), &serving.Service{ProjectID: filesProject, Name: name, RunID: runID, Artifact: label, Status: status, YAML: "x", CreatedAt: now, UpdatedAt: now}); err != nil {
+	if _, err := p.repos.Serving.Add(context.Background(), &serving.Service{ProjectID: filesProject, Name: name, RunID: runID, Artifact: label, Status: status, YAML: "x", CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 }

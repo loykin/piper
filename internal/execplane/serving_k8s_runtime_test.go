@@ -160,7 +160,7 @@ spec:
 	}
 
 	// Simulate the pod becoming ready so the background Observe loop reports
-	// status=running via ReportStatus -> servingMgr.UpdateStatus.
+	// status=running via ReportStatus -> serving.StatusSink.
 	deadline = time.Now().Add(5 * time.Second)
 	for {
 		dep, err := client.AppsV1().Deployments(namespace).Get(context.Background(), depName, metav1.GetOptions{})

@@ -127,7 +127,8 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 				ScheduleType: "cron", CronExpr: "0 * * * *", ParamsJSON: "{}", NextRunAt: now, CreatedAt: now, UpdatedAt: now})
 		},
 		func() error {
-			return p.repos.Serving.Upsert(ctx, &serving.Service{ProjectID: projectID, Name: ids["services/:name"], Status: serving.StatusStopped})
+			_, err := p.repos.Serving.Add(ctx, &serving.Service{ProjectID: projectID, Name: ids["services/:name"], Status: serving.StatusStopped})
+			return err
 		},
 		func() error {
 			return p.repos.TensorBoard.Create(ctx, &tensorboard.TensorBoard{ProjectID: projectID, Name: ids["tensorboards/:name"], Status: tensorboard.StatusStopped})

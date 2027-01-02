@@ -1,25 +1,24 @@
 package store_test
 
 import (
-	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
 	"github.com/loykin/piper/internal/store/repotest"
+	"github.com/loykin/piper/internal/store/storetest"
 )
 
-func TestServingRepo_SetRuntime(t *testing.T) {
-	ctx := context.Background()
+func TestServices(t *testing.T) {
 	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
+	repotest.ServiceSuite(t, repos)
+}
 
-	const projectID = "serving-runtime"
-	if err := repos.Project.Create(ctx, projectID); err != nil {
-		t.Fatal(err)
-	}
-	repotest.ServingRuntimeSuite(t, repos.Serving, projectID)
+func TestServiceMigration(t *testing.T) {
+	storetest.ServiceMigration(t, store.DBConfig{Path: filepath.Join(t.TempDir(), "execution.db")})
 }

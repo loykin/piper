@@ -73,7 +73,7 @@ spec:
 	}
 
 	// Poll GET /services/:name until the async host driver's health
-	// check reports running via ReportStatus -> servingMgr.UpdateStatus
+	// check reports running via ReportStatus -> serving.StatusSink
 	// (never trusting the synchronous deploy response's Status field alone,
 	// matching Manager's own async contract).
 	deadline := time.Now().Add(15 * time.Second)

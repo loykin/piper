@@ -430,7 +430,8 @@ func (r *rig) step(op, arg byte) {
 		}
 		if arg&1 == 0 {
 			name := fmt.Sprintf("svc%d", arg>>6)
-			if !refused("deploy", r.repos.Serving.Upsert(ctx, &serving.Service{ProjectID: proj, Name: name, RunID: pick, Status: serving.StatusStopped})) {
+			_, err := r.repos.Serving.Add(ctx, &serving.Service{ProjectID: proj, Name: name, ID: fmt.Sprint(len(r.log)), RunID: pick, Status: serving.StatusStopped})
+			if !refused("deploy", err) {
 				r.uses[name] = pick
 			}
 			return

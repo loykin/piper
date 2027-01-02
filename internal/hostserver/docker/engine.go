@@ -18,12 +18,13 @@ import (
 
 // The labels of a container: what it is, and its hostserver.Server.
 const (
-	labelManaged   = "piper.managed"
-	labelKind      = "piper.host-server"
-	labelProject   = "piper.project-id"
-	labelName      = "piper.name"
-	labelPort      = "piper.port"
-	labelReadyPath = "piper.ready-path"
+	labelManaged    = "piper.managed"
+	labelKind       = "piper.host-server"
+	labelProject    = "piper.project-id"
+	labelName       = "piper.name"
+	labelDeployment = "piper.deployment"
+	labelPort       = "piper.port"
+	labelReadyPath  = "piper.ready-path"
 )
 
 // Engine runs the servers of one kind. The daemon alone knows what runs: a
@@ -49,7 +50,7 @@ func (e *Engine) Run(ctx context.Context, s hostserver.Server, options dockercli
 	options.Name = e.containerName(s.ID())
 	options.Config.Labels = map[string]string{
 		labelManaged: "true", labelKind: e.kind,
-		labelProject: s.ProjectID, labelName: s.Name, labelPort: strconv.Itoa(s.Port), labelReadyPath: s.ReadyPath,
+		labelProject: s.ProjectID, labelName: s.Name, labelDeployment: s.Deployment, labelPort: strconv.Itoa(s.Port), labelReadyPath: s.ReadyPath,
 	}
 	if err := dockerinfra.RemoveContainer(ctx, e.client, options.Name); err != nil {
 		return fmt.Errorf("remove the former container: %w", err)
@@ -114,7 +115,7 @@ func (e *Engine) Recover(ctx context.Context, found func(hostserver.Server) func
 	for _, item := range list.Items {
 		port, _ := strconv.Atoi(item.Labels[labelPort])
 		s := hostserver.Server{
-			ProjectID: item.Labels[labelProject], Name: item.Labels[labelName],
+			ProjectID: item.Labels[labelProject], Name: item.Labels[labelName], Deployment: item.Labels[labelDeployment],
 			Port: port, ReadyPath: item.Labels[labelReadyPath],
 		}
 		if item.State == container.StateRunning || item.State == container.StateRestarting {

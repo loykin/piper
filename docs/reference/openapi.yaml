@@ -1472,6 +1472,9 @@ paths:
         "400":
           description: The stored spec's model no longer exists (for example `upload <name> not found`). The running version is left untouched.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The files of its run are deleted, or the service was deleted or deployed again meanwhile.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/tensorboards:
     parameters:
       - $ref: "#/components/parameters/ProjectID"

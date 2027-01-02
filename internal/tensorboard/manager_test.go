@@ -46,7 +46,7 @@ func (r *oneRow) Create(_ context.Context, tb *TensorBoard) error { r.tb = tb; r
 func (r *oneRow) Get(context.Context, string, string) (*TensorBoard, error) {
 	return r.tb, nil
 }
-func (r *oneRow) SetStatus(_ context.Context, _, _, status, reason, _ string) error {
+func (r *oneRow) SetStatus(_ context.Context, _, _, status, reason string) error {
 	r.tb.Status, r.tb.Reason = status, reason
 	r.writes++
 	return nil
@@ -54,7 +54,7 @@ func (r *oneRow) SetStatus(_ context.Context, _, _, status, reason, _ string) er
 
 type noStart struct{ folderserver.Driver }
 
-func (noStart) Deploy(context.Context, folderserver.Spec) (folderserver.Placement, error) {
+func (noStart) Deploy(context.Context, folderserver.Spec, []folderserver.Server) (folderserver.Placement, error) {
 	return folderserver.Placement{}, errors.New("no free port")
 }
 
@@ -78,7 +78,7 @@ func TestStatusSinkWritesOnlyChanges(t *testing.T) {
 	repo := &oneRow{tb: &TensorBoard{Status: StatusStarting}}
 	sink := NewStatusSink(repo)
 	for i, status := range []string{StatusStarting, StatusRunning, StatusRunning, StatusFailed, StatusStopped} {
-		if err := sink.Update(ctx, "p", "tb", status, "", ""); err != nil {
+		if err := sink.Update(ctx, "p", "tb", status, ""); err != nil {
 			t.Fatalf("report %d: %v", i, err)
 		}
 	}
@@ -86,7 +86,7 @@ func TestStatusSinkWritesOnlyChanges(t *testing.T) {
 		t.Fatalf("status %s after %d writes, want failed after 2", repo.tb.Status, repo.writes)
 	}
 	repo.tb = nil
-	if err := sink.Update(ctx, "p", "tb", StatusRunning, "", ""); !errors.Is(err, folderserver.ErrNotFound) {
+	if err := sink.Update(ctx, "p", "tb", StatusRunning, ""); !errors.Is(err, folderserver.ErrNotFound) {
 		t.Fatalf("a report without a row: %v", err)
 	}
 }

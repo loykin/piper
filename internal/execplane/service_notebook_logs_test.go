@@ -24,7 +24,7 @@ func TestServiceAndNotebookLogRoutes(t *testing.T) {
 	if err := p.CreateProject(ctx, other); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.repos.Serving.Upsert(ctx, &serving.Service{ProjectID: project.DefaultID, Name: "demo", Status: serving.StatusFailed}); err != nil {
+	if _, err := p.repos.Serving.Add(ctx, &serving.Service{ProjectID: project.DefaultID, Name: "demo", Status: serving.StatusFailed}); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.repos.Notebook.Create(ctx, &notebook.NotebookServer{ProjectID: project.DefaultID, Name: "demo", Status: notebook.StatusStopped, Token: "tok-1234567890"}); err != nil {

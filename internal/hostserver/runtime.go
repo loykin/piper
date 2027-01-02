@@ -29,8 +29,11 @@ const (
 type Server struct {
 	ProjectID string `json:"project_id"`
 	Name      string `json:"name"`
-	Port      int    `json:"port"`       // on 127.0.0.1; zero: Start chooses
-	ReadyPath string `json:"ready_path"` // answers once the server is up
+	// Deployment tells this server from an earlier one of its name; empty where
+	// nobody asks.
+	Deployment string `json:"deployment,omitempty"`
+	Port       int    `json:"port"`       // on 127.0.0.1; zero: Start chooses
+	ReadyPath  string `json:"ready_path"` // answers once the server is up
 }
 
 // ID names a server on the host: its container, its files.
@@ -127,19 +130,19 @@ func (r *Runtime) Start(s Server, prepare func(context.Context, Server) (Launch,
 	return a.Server, nil
 }
 
-// Stop ends the server and reports it stopped. It ends a start that is under way
+// Stop ends the server s and reports it stopped, with reason. It ends a start that is under way
 // first, so that nothing can come up after it. When the engine fails, the server is
 // still there and its state is reported on. One that is not active does not run, so
 // the engine, which would stop whatever has the name by then, is not asked.
-func (r *Runtime) Stop(ctx context.Context, projectID, name string) error {
+func (r *Runtime) Stop(ctx context.Context, s Server, reason string) error {
 	r.mu.Lock()
-	a := r.servers[ID(projectID, name)]
-	if a == nil {
+	a := r.servers[s.ID()]
+	if a == nil || a.Deployment != s.Deployment {
 		defer r.mu.Unlock()
-		return r.report(Server{ProjectID: projectID, Name: name}, StatusStopped, "")
+		return r.report(s, StatusStopped, reason)
 	}
 	if a.end == nil {
-		a.end = &outcome{status: StatusStopped}
+		a.end = &outcome{StatusStopped, reason}
 	}
 	a.interrupt()
 	r.mu.Unlock()
@@ -150,17 +153,21 @@ func (r *Runtime) Stop(ctx context.Context, projectID, name string) error {
 	}
 	a.ending.Lock()
 	defer a.ending.Unlock()
-	if !r.has(a) {
-		return nil // it ended meanwhile: reported there
-	}
-	if err := r.engine.Stop(ctx, projectID, name); err != nil {
-		return err
+	if r.has(a) {
+		if err := r.engine.Stop(ctx, s.ProjectID, s.Name); err != nil {
+			return err
+		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a.over()
-	delete(r.servers, a.ID())
-	return r.report(a.Server, StatusStopped, "")
+	switch now := r.servers[s.ID()]; {
+	case now == a:
+		a.over()
+		delete(r.servers, a.ID())
+	case now != nil && now.Deployment == s.Deployment:
+		return nil // it ended meanwhile, and the name was started again
+	}
+	return r.report(s, StatusStopped, reason)
 }
 
 // Recover takes over the servers a former Piper started. Call it once, at startup.

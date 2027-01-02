@@ -154,3 +154,7 @@ func keys(m map[string]bool) string {
 func TestExperimentPageMigration_Postgres(t *testing.T) {
 	storetest.ExperimentPageMigration(t, store.DBConfig{Driver: "postgres", DSN: newDatabase(t)})
 }
+
+func TestServiceMigration_Postgres(t *testing.T) {
+	storetest.ServiceMigration(t, store.DBConfig{Driver: "postgres", DSN: newDatabase(t)})
+}

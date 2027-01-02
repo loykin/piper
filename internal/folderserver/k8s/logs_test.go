@@ -40,7 +40,7 @@ func TestServiceLogHidesEnv(t *testing.T) {
 	}
 	spec := testSpec("proj", "svc")
 	spec.Options.Env = []manifest.EnvVar{{Name: "PASSWORD", ValueFrom: &manifest.EnvVarSource{CredentialRef: &manifest.CredentialRef{Name: "c", Key: "k"}}}}
-	if _, err := deployer.Deploy(ctx, spec); err != nil {
+	if _, err := deployer.Deploy(ctx, spec, nil); err != nil {
 		t.Fatal(err)
 	}
 	name := "proj--svc"

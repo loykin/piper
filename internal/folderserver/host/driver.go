@@ -5,10 +5,13 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/loykin/piper/internal/folderserver"
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/hostserver"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/redact"
@@ -27,7 +30,7 @@ type Config struct {
 	Backend      Backend
 	PortRange    string // "START-END", for a server without a port
 	EnvResolver  EnvResolver
-	ReportStatus func(projectID, name, status, reason string) error
+	ReportStatus folderserver.Report
 }
 
 // Driver implements folderserver.Driver. Call Recover once at startup.
@@ -40,7 +43,12 @@ var _ folderserver.Driver = (*Driver)(nil)
 
 func New(cfg Config) *Driver {
 	return &Driver{cfg: cfg, runtime: hostserver.New(cfg.Engine, cfg.PortRange, func(s hostserver.Server, status, reason string) error {
-		return cfg.ReportStatus(s.ProjectID, s.Name, status, reason)
+		err := cfg.ReportStatus(folderserver.Server{ProjectID: s.ProjectID, Name: s.Name, Deployment: s.Deployment}, status, reason)
+		if errors.Is(err, folderserver.ErrNotFound) {
+			slog.Debug("host driver: server has no row", "project_id", s.ProjectID, "name", s.Name, "deployment", s.Deployment)
+			return nil
+		}
+		return err
 	})}
 }
 
@@ -49,18 +57,22 @@ func (d *Driver) ValidateSpec(spec folderserver.Spec) error {
 	return d.cfg.Backend.ValidateSpec(spec.Driver)
 }
 
-// Deploy implements folderserver.Driver.
-func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec) (folderserver.Placement, error) {
+// Deploy implements folderserver.Driver. The name, the port and the files of a server
+// are one per name on a host, so what it replaces ends first.
+func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec, replaces []folderserver.Server) (folderserver.Placement, error) {
 	if len(spec.Command) == 0 {
 		return folderserver.Placement{}, fmt.Errorf("run.command must not be empty")
 	}
-	server := hostserver.Server{ProjectID: spec.ProjectID, Name: spec.Name, Port: spec.Port, ReadyPath: spec.HealthPath}
+	server := hostserver.Server{ProjectID: spec.ProjectID, Name: spec.Name, Deployment: spec.Deployment, Port: spec.Port, ReadyPath: spec.HealthPath}
 	if server.ReadyPath == "" {
 		server.ReadyPath = "/"
 	}
 
 	resolved, err := d.resolveEnv(ctx, server.ProjectID, spec.Options)
 	if err != nil {
+		return folderserver.Placement{}, err
+	}
+	if err := d.end(ctx, replaces, history.ReasonReplaced); err != nil {
 		return folderserver.Placement{}, err
 	}
 	server, err = d.runtime.Start(server, func(_ context.Context, server hostserver.Server) (hostserver.Launch, error) {
@@ -124,8 +136,17 @@ func (d *Driver) RemoveLog(_ context.Context, s folderserver.Server) error {
 }
 
 // Stop implements folderserver.Driver.
-func (d *Driver) Stop(ctx context.Context, s folderserver.Server) error {
-	return d.runtime.Stop(ctx, s.ProjectID, s.Name)
+func (d *Driver) Stop(ctx context.Context, deployments []folderserver.Server) error {
+	return d.end(ctx, deployments, "")
+}
+
+func (d *Driver) end(ctx context.Context, deployments []folderserver.Server, reason string) error {
+	for _, s := range deployments {
+		if err := d.runtime.Stop(ctx, hostserver.Server{ProjectID: s.ProjectID, Name: s.Name, Deployment: s.Deployment}, reason); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Recover takes over the servers that a former Piper started.

@@ -244,15 +244,8 @@ func TestNotebookVolumeRepoColumns_Postgres(t *testing.T) {
 	repotest.NotebookVolumeColumnsSuite(t, repos.NotebookVolume, projectID)
 }
 
-func TestServingRepoRuntime_Postgres(t *testing.T) {
-	ctx := context.Background()
-	repos := openPostgresRepos(t)
-
-	const projectID = "serving-runtime"
-	if err := repos.Project.Create(ctx, projectID); err != nil {
-		t.Fatal(err)
-	}
-	repotest.ServingRuntimeSuite(t, repos.Serving, projectID)
+func TestServices_Postgres(t *testing.T) {
+	repotest.ServiceSuite(t, openPostgresRepos(t))
 }
 
 func TestProjectDeleteWithOutboxEvents_Postgres(t *testing.T) {
@@ -348,7 +341,7 @@ func TestMarkAndUseAtTheSameTime_Postgres(t *testing.T) {
 			go func() { defer wg.Done(); <-start; time.Sleep(wait); f() }()
 		}
 		do(func() {
-			uses[0] = repos.Serving.Upsert(ctx, &serving.Service{ProjectID: "p", Name: "s" + id, RunID: id, Status: serving.StatusStopped})
+			_, uses[0] = repos.Serving.Add(ctx, &serving.Service{ProjectID: "p", Name: "s" + id, RunID: id, Status: serving.StatusStopped})
 		})
 		do(func() {
 			uses[1] = repos.TensorBoard.Create(ctx, &tensorboard.TensorBoard{ProjectID: "p", Name: "t" + id, RunID: id, Status: tensorboard.StatusStopped})

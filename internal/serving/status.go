@@ -3,6 +3,7 @@ package serving
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/loykin/piper/internal/event"
@@ -26,34 +27,33 @@ func (s *StatusSink) SetEventPublisher(p event.Publisher) {
 	s.mu.Unlock()
 }
 
-func (s *StatusSink) Update(ctx context.Context, projectID, name, status, reason, endpoint string) error {
+// Update records the state of one deployment; folderserver.ErrNotFound when it is not there.
+func (s *StatusSink) Update(ctx context.Context, projectID, name, deployment, status, reason string) error {
 	if projectID == "" {
 		return fmt.Errorf("serving: project ID is required")
 	}
-	svc, err := s.repo.Get(ctx, projectID, name)
+	deployments, err := s.repo.Deployments(ctx, projectID, name)
 	if err != nil {
 		return fmt.Errorf("serving: get status target: %w", err)
 	}
-	if svc == nil {
-		return fmt.Errorf("%w: service %q", folderserver.ErrNotFound, name)
+	i := slices.IndexFunc(deployments, func(d *Service) bool { return d.ID == deployment })
+	if i < 0 {
+		return fmt.Errorf("%w: service %q, deployment %q", folderserver.ErrNotFound, name, deployment)
 	}
-	previousStatus := svc.Status
-	if status == "" {
-		status = previousStatus
-	}
+	svc := deployments[i]
 	// A report that changes nothing is not written, because updated_at is when
-	// the service last changed: the end of one that stopped or failed. Drivers
+	// the deployment last changed: the end of one that stopped or failed. Drivers
 	// report a state again, on every look or after a server restart. Stopping
-	// a failed service cleans up after it; it had ended already.
-	if status == svc.Status && (endpoint == "" || endpoint == svc.Endpoint) ||
-		status == StatusStopped && svc.Status == StatusFailed {
-		return nil
+	// a failed one cleans up after it; it had ended already.
+	changed := status != svc.Status && (status != StatusStopped || svc.Status != StatusFailed)
+	switch {
+	case status == StatusStopped:
+		err = s.repo.End(ctx, svc, reason)
+	case changed:
+		err = s.repo.SetStatus(ctx, svc, status, reason)
 	}
-	if err := s.repo.SetStatusEndpoint(ctx, projectID, name, status, reason, endpoint); err != nil {
+	if err != nil || !changed {
 		return err
-	}
-	if status == previousStatus {
-		return nil
 	}
 	s.mu.RLock()
 	publisher := s.events

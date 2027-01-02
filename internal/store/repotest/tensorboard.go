@@ -39,7 +39,7 @@ func TensorBoardRepoSuite(t *testing.T, projects project.ExecutionRepository, ru
 	}
 
 	// The runtime may report before the placement is recorded: neither loses the other.
-	if err := repo.SetStatus(ctx, a, "one", tensorboard.StatusFailed, "boom", ""); err != nil {
+	if err := repo.SetStatus(ctx, a, "one", tensorboard.StatusFailed, "boom"); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.SetPlacement(ctx, a, "one", folderserver.Placement{Endpoint: "http://h:1", Namespace: "ns"}); err != nil {
@@ -51,17 +51,11 @@ func TensorBoardRepoSuite(t *testing.T, projects project.ExecutionRepository, ru
 		got.CreatedAt.IsZero() {
 		t.Fatalf("after a report and its placement: %+v, %v", got, err)
 	}
-	for _, endpoint := range []string{"", "http://h:2"} {
-		if err := repo.SetStatus(ctx, a, "one", tensorboard.StatusRunning, "", endpoint); err != nil {
-			t.Fatal(err)
-		}
-		want := endpoint
-		if want == "" {
-			want = "http://h:1" // kept
-		}
-		if got, err := repo.Get(ctx, a, "one"); err != nil || got.Endpoint != want || got.Reason != "" {
-			t.Fatalf("status with endpoint %q: %+v, %v", endpoint, got, err)
-		}
+	if err := repo.SetStatus(ctx, a, "one", tensorboard.StatusRunning, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := repo.Get(ctx, a, "one"); err != nil || got.Endpoint != "http://h:1" || got.Reason != "" {
+		t.Fatalf("the next status: %+v, %v", got, err)
 	}
 	if other, err := repo.Get(ctx, b, "one"); err != nil || other.Status != tensorboard.StatusStarting {
 		t.Fatalf("the same name in another project changed: %+v, %v", other, err)

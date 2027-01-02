@@ -68,10 +68,9 @@ func (r *tensorboardRepo) List(ctx context.Context, projectID string, q listing.
 	return listsql.Read[*tensorboard.TensorBoard](ctx, r, listsql.TensorBoards, tensorboardCols, listsql.InProject(projectID), q)
 }
 
-func (r *tensorboardRepo) SetStatus(ctx context.Context, projectID, name, status, reason, endpoint string) error {
-	return r.exec(ctx, `UPDATE tensorboards
-		SET status=?, reason=?, endpoint=CASE WHEN ? <> '' THEN ? ELSE endpoint END, updated_at=?
-		WHERE project_id=? AND name=?`, status, reason, endpoint, endpoint, time.Now(), projectID, name)
+func (r *tensorboardRepo) SetStatus(ctx context.Context, projectID, name, status, reason string) error {
+	return r.exec(ctx, `UPDATE tensorboards SET status=?, reason=?, updated_at=? WHERE project_id=? AND name=?`,
+		status, reason, time.Now(), projectID, name)
 }
 
 func (r *tensorboardRepo) SetPlacement(ctx context.Context, projectID, name string, placed folderserver.Placement) error {

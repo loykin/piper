@@ -43,7 +43,7 @@ type host struct {
 // on the host of the test t, again and again, as a Piper does at each start.
 func RunContract(t *testing.T, open func(t *testing.T, kind string) Opened) {
 	server := func(t *testing.T, name string) hostserver.Server {
-		return hostserver.Server{ProjectID: "contract", Name: name, Port: FreePort(t), ReadyPath: "/ready"}
+		return hostserver.Server{ProjectID: "contract", Name: name, Deployment: "of-" + name, Port: FreePort(t), ReadyPath: "/ready"}
 	}
 	first := func(t *testing.T) host { return host{t, open(t, "contract")} }
 

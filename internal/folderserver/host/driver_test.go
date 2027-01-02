@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,8 +53,8 @@ func newTestDriver(t *testing.T) (*Driver, *fakeBackend, chan statusReport) {
 	t.Helper()
 	backend := &fakeBackend{engine: enginetest.NewFake(t), requests: make(chan RunRequest, 4)}
 	reports := make(chan statusReport, 16)
-	return New(Config{Engine: backend.engine, Backend: backend, PortRange: "20000-29999", ReportStatus: func(projectID, name, status, reason string) error {
-		reports <- statusReport{projectID, name, status, reason}
+	return New(Config{Engine: backend.engine, Backend: backend, PortRange: "20000-29999", ReportStatus: func(s folderserver.Server, status, reason string) error {
+		reports <- statusReport{s.ProjectID, s.Name, status, reason}
 		return nil
 	}}), backend, reports
 }
@@ -82,7 +83,7 @@ func TestDeployRejectsEmptyCommand(t *testing.T) {
 	d, _, _ := newTestDriver(t)
 	spec := testSpec("proj", "svc", 8080)
 	spec.Command = nil
-	if _, err := d.Deploy(t.Context(), spec); err == nil {
+	if _, err := d.Deploy(t.Context(), spec, nil); err == nil {
 		t.Fatal("expected error for empty command")
 	}
 }
@@ -92,7 +93,7 @@ func TestDeployWithoutAPort(t *testing.T) {
 	d, backend, reports := newTestDriver(t)
 	endpoints := map[string]bool{}
 	for _, name := range []string{"a", "b"} {
-		svc, err := d.Deploy(t.Context(), testSpec("proj", name, 0))
+		svc, err := d.Deploy(t.Context(), testSpec("proj", name, 0), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +123,7 @@ func TestDeployStopAndRecover(t *testing.T) {
 	port := enginetest.FreePort(t)
 	spec := testSpec("proj", "svc", port)
 	spec.HealthPath = "/healthz"
-	placed, err := d.Deploy(t.Context(), spec)
+	placed, err := d.Deploy(t.Context(), spec, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,10 +135,10 @@ func TestDeployStopAndRecover(t *testing.T) {
 	if got := backend.engine.Started(); !slices.Equal(got, []hostserver.Server{server}) {
 		t.Fatalf("started %+v, want %+v", got, server)
 	}
-	if _, err := d.Deploy(t.Context(), testSpec("proj", "svc", port)); err == nil {
+	if _, err := d.Deploy(t.Context(), testSpec("proj", "svc", port), nil); err == nil {
 		t.Fatal("deployed twice")
 	}
-	if err := d.Stop(t.Context(), folderserver.Server{ProjectID: "proj", Name: "svc"}); err != nil {
+	if err := d.Stop(t.Context(), []folderserver.Server{{ProjectID: "proj", Name: "svc"}}); err != nil {
 		t.Fatal(err)
 	}
 	awaitReport(t, reports, statusReport{"proj", "svc", folderserver.StatusStopped, ""})
@@ -152,7 +153,7 @@ func TestDeployStopAndRecover(t *testing.T) {
 
 func TestReadyPathDefaultsToTheRoot(t *testing.T) {
 	d, backend, reports := newTestDriver(t)
-	if _, err := d.Deploy(t.Context(), testSpec("proj", "svc", enginetest.FreePort(t))); err != nil {
+	if _, err := d.Deploy(t.Context(), testSpec("proj", "svc", enginetest.FreePort(t)), nil); err != nil {
 		t.Fatal(err)
 	}
 	awaitReport(t, reports, statusReport{"proj", "svc", folderserver.StatusRunning, ""})
@@ -170,11 +171,11 @@ func TestDeployEnv(t *testing.T) {
 	spec := testSpec("proj", "svc", 8080)
 	deploy := func() RunRequest {
 		t.Helper()
-		if _, err := d.Deploy(t.Context(), spec); err != nil {
+		if _, err := d.Deploy(t.Context(), spec, nil); err != nil {
 			t.Fatal(err)
 		}
 		req := <-backend.requests
-		if err := d.Stop(t.Context(), folderserver.Server{ProjectID: "proj", Name: "svc"}); err != nil {
+		if err := d.Stop(t.Context(), []folderserver.Server{{ProjectID: "proj", Name: "svc"}}); err != nil {
 			t.Fatal(err)
 		}
 		if req.HostDir != spec.Folder.HostDir || req.MountPath != spec.MountPath || !slices.Equal(req.Command, []string{"serve"}) {
@@ -233,10 +234,76 @@ func TestFailureReasonHidesEnv(t *testing.T) {
 	d.cfg.EnvResolver = resolveSecret
 	spec := testSpec("proj", "svc", enginetest.FreePort(t))
 	spec.Options.Env = []manifest.EnvVar{{Name: "PASSWORD", Value: "x"}}
-	if _, err := d.Deploy(t.Context(), spec); err != nil {
+	if _, err := d.Deploy(t.Context(), spec, nil); err != nil {
 		t.Fatal(err)
 	}
 	awaitReport(t, reports, statusReport{"proj", "svc", folderserver.StatusRunning, ""})
 	backend.engine.Exit("proj", "svc", hostserver.Exit{Failed: true, LastLine: "cannot log in with hunter2-secret"})
 	awaitReport(t, reports, statusReport{"proj", "svc", folderserver.StatusFailed, "exited; last output: cannot log in with [REDACTED]"})
+}
+
+// A name has one port and one set of files on a host: the old one ends first. When
+// that fails, or the new one cannot be started at all, the old one runs on.
+func TestDeployReplaces(t *testing.T) {
+	d, backend, _ := newTestDriver(t)
+	var reports []string
+	gone := false
+	d.cfg.ReportStatus = func(s folderserver.Server, status, reason string) error {
+		if gone {
+			return folderserver.ErrNotFound
+		}
+		reports = append(reports, strings.TrimSpace(s.Deployment+" "+status+" "+reason))
+		return nil
+	}
+	d = New(d.cfg)
+	deploy := func(id string, replaces ...string) error {
+		spec := testSpec("proj", "svc", enginetest.FreePort(t))
+		spec.Deployment = id
+		var old []folderserver.Server
+		for _, r := range replaces {
+			old = append(old, folderserver.Server{ProjectID: "proj", Name: "svc", Deployment: r})
+		}
+		_, err := d.Deploy(t.Context(), spec, old)
+		if err == nil {
+			<-backend.requests
+		}
+		return err
+	}
+	active := func(want string) {
+		t.Helper()
+		if got := d.runtime.Active(); len(got) != 1 || got[0].Deployment != want {
+			t.Fatalf("active = %+v, want %s", got, want)
+		}
+	}
+	if err := deploy("one"); err != nil {
+		t.Fatal(err)
+	}
+	broken := errors.New("the daemon does not answer")
+	backend.engine.FailStops(broken)
+	if err := deploy("two", "one"); !errors.Is(err, broken) {
+		t.Fatalf("deploy = %v", err)
+	}
+	active("one")
+	backend.engine.FailStops(nil)
+	d.cfg.EnvResolver = func(context.Context, string, []manifest.EnvVar) ([]string, error) { return nil, broken }
+	spec := testSpec("proj", "svc", enginetest.FreePort(t))
+	spec.Options.Env = []manifest.EnvVar{{Name: "A"}}
+	if _, err := d.Deploy(t.Context(), spec, []folderserver.Server{{ProjectID: "proj", Name: "svc", Deployment: "one"}}); !errors.Is(err, broken) {
+		t.Fatalf("deploy = %v", err)
+	}
+	active("one")
+	reports = nil
+	if err := deploy("three", "two", "one"); err != nil {
+		t.Fatal(err)
+	}
+	active("three")
+	if want := []string{"two stopped replaced", "one stopped replaced"}; !slices.Equal(reports[:2], want) {
+		t.Fatalf("reports = %q, want %q first", reports, want)
+	}
+	// It ended by itself a moment ago and its row is gone: nothing is in the way.
+	gone = true
+	if err := deploy("four", "three"); err != nil {
+		t.Fatal(err)
+	}
+	active("four")
 }

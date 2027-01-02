@@ -56,7 +56,7 @@ func deploy(t *testing.T, d *Driver, text string) folderserver.Server {
 	if err := d.ValidateSpec(spec); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.Deploy(context.Background(), spec); err != nil {
+	if _, err := d.Deploy(context.Background(), spec, nil); err != nil {
 		t.Fatal(err)
 	}
 	return folderserver.Server{ProjectID: "proj", Name: "svc", YAML: text}
@@ -102,7 +102,7 @@ func TestServiceWithoutTemplates(t *testing.T) {
 	if !reflect.DeepEqual(got.Spec, want) {
 		t.Fatalf("spec = %+v, want %+v", got.Spec, want)
 	}
-	if err := d.Stop(context.Background(), svc); err != nil {
+	if err := d.Stop(context.Background(), []folderserver.Server{svc}); err != nil {
 		t.Fatal(err)
 	}
 	if n := ingressCalls(client); n != 0 {
@@ -228,14 +228,14 @@ func TestDeployRefusedByTheCluster(t *testing.T) {
 	client.PrependReactor("create", "ingresses", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, k8serrors.NewForbidden(schema.GroupResource{Group: "networking.k8s.io", Resource: "ingresses"}, "proj--svc", nil)
 	})
-	if _, err := d.Deploy(ctx, parseSpec(t, exposedYAML)); err == nil || !strings.Contains(err.Error(), "forbidden") {
+	if _, err := d.Deploy(ctx, parseSpec(t, exposedYAML), nil); err == nil || !strings.Contains(err.Error(), "forbidden") {
 		t.Fatalf("Deploy = %v, want the cluster's forbidden", err)
 	}
 	d.observeOnce(ctx)
 	if len(reports) != 0 {
 		t.Fatalf("Observe reported %+v over the failure", <-reports)
 	}
-	if err := d.Stop(ctx, folderserver.Server{ProjectID: "proj", Name: "svc", YAML: exposedYAML}); err != nil {
+	if err := d.Stop(ctx, []folderserver.Server{{ProjectID: "proj", Name: "svc", YAML: exposedYAML}}); err != nil {
 		t.Fatal(err)
 	}
 	if list, _ := client.CoreV1().Services("svc-ns").List(ctx, metav1.ListOptions{}); len(list.Items) != 0 {
@@ -267,7 +267,7 @@ func TestStopWaitsForTheAddressToBeGone(t *testing.T) {
 		holdDeleted(client, 20*time.Second)
 
 		done := make(chan error, 1)
-		go func() { done <- d.Stop(ctx, svc) }()
+		go func() { done <- d.Stop(ctx, []folderserver.Server{svc}) }()
 		time.Sleep(10 * time.Second)
 		// Observe is not held up, and the service is not over yet.
 		d.observeOnce(ctx)
@@ -293,7 +293,7 @@ func TestStopFailsWhenTheAddressStays(t *testing.T) {
 		holdDeleted(client, 0)
 
 		start := time.Now()
-		err := d.Stop(ctx, svc)
+		err := d.Stop(ctx, []folderserver.Server{svc})
 		if err == nil || !strings.Contains(err.Error(), "Service svc-ns/proj--svc") {
 			t.Fatalf("Stop = %v, want an error naming the Service", err)
 		}
@@ -326,7 +326,7 @@ func TestTheServiceOwnsItsIngress(t *testing.T) {
 		owners[0].BlockOwnerDeletion == nil || !*owners[0].BlockOwnerDeletion {
 		t.Fatalf("owners = %+v, want the Service, blocking its deletion", owners)
 	}
-	if err := d.Stop(ctx, svc); err != nil {
+	if err := d.Stop(ctx, []folderserver.Server{svc}); err != nil {
 		t.Fatal(err)
 	}
 	for _, a := range client.Actions() {
@@ -346,7 +346,7 @@ func TestStopDoesNotDelayWhenNothingHoldsTheAddress(t *testing.T) {
 		d, _ := newTestDriver(t, fake.NewSimpleClientset(), time.Hour)
 		svc := deploy(t, d, exposedYAML)
 		start := time.Now()
-		if err := d.Stop(context.Background(), svc); err != nil {
+		if err := d.Stop(context.Background(), []folderserver.Server{svc}); err != nil {
 			t.Fatal(err)
 		}
 		if took := time.Since(start); took != 0 {
@@ -362,7 +362,7 @@ func TestDeployWithoutAPort(t *testing.T) {
 	spec := testSpec("proj", "svc")
 	spec.Port = 0
 	spec.Driver.K8s.IngressTemplate = &manifest.IngressTemplate{}
-	svc, err := d.Deploy(t.Context(), spec)
+	svc, err := d.Deploy(t.Context(), spec, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

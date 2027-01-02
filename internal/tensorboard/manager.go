@@ -61,7 +61,7 @@ func (m *Manager) Restart(ctx context.Context, tb *TensorBoard, spec *Manifest, 
 	if err := m.stop(ctx, tb); err != nil {
 		return err
 	}
-	if err := m.status.Update(ctx, tb.ProjectID, tb.Name, StatusStarting, "", ""); err != nil {
+	if err := m.status.Update(ctx, tb.ProjectID, tb.Name, StatusStarting, ""); err != nil {
 		return err
 	}
 	return m.deploy(ctx, tb.ProjectID, spec, logs)
@@ -69,9 +69,9 @@ func (m *Manager) Restart(ctx context.Context, tb *TensorBoard, spec *Manifest, 
 
 func (m *Manager) deploy(ctx context.Context, projectID string, spec *Manifest, logs folderserver.Folder) error {
 	name := spec.Metadata.Name
-	placed, err := m.driver.Deploy(ctx, spec.server(projectID, logs))
+	placed, err := m.driver.Deploy(ctx, spec.server(projectID, logs), nil)
 	if err != nil {
-		if setErr := m.status.Update(ctx, projectID, name, StatusFailed, err.Error(), ""); setErr != nil {
+		if setErr := m.status.Update(ctx, projectID, name, StatusFailed, err.Error()); setErr != nil {
 			return fmt.Errorf("%w; mark failed: %v", err, setErr)
 		}
 		return err
@@ -84,7 +84,7 @@ func (m *Manager) stop(ctx context.Context, tb *TensorBoard) error {
 	if tb.Status == StatusStopped {
 		return nil
 	}
-	if err := m.driver.Stop(ctx, tb.server()); err != nil {
+	if err := m.driver.Stop(ctx, []folderserver.Server{tb.server()}); err != nil {
 		return fmt.Errorf("stop tensorboard: %w", err)
 	}
 	return nil
@@ -121,7 +121,7 @@ func NewStatusSink(repo Repository) *StatusSink { return &StatusSink{repo: repo}
 // Update records a state. One that changes nothing is not written: drivers report a
 // state again, and updated_at is when it last changed. Stopping a failed one cleans up
 // after it; it had ended already.
-func (s *StatusSink) Update(ctx context.Context, projectID, name, status, reason, endpoint string) error {
+func (s *StatusSink) Update(ctx context.Context, projectID, name, status, reason string) error {
 	tb, err := s.repo.Get(ctx, projectID, name)
 	if err != nil {
 		return err
@@ -129,12 +129,8 @@ func (s *StatusSink) Update(ctx context.Context, projectID, name, status, reason
 	if tb == nil {
 		return fmt.Errorf("%w: tensorboard %q", folderserver.ErrNotFound, name)
 	}
-	if status == "" {
-		status = tb.Status
-	}
-	if status == tb.Status && (endpoint == "" || endpoint == tb.Endpoint) ||
-		status == StatusStopped && tb.Status == StatusFailed {
+	if status == tb.Status || status == StatusStopped && tb.Status == StatusFailed {
 		return nil
 	}
-	return s.repo.SetStatus(ctx, projectID, name, status, reason, endpoint)
+	return s.repo.SetStatus(ctx, projectID, name, status, reason)
 }

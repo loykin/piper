@@ -1,6 +1,6 @@
 # Replace a running service: the old one answers until the new one does
 
-> Status: Partially implemented (the manifest types)
+> Status: Partially implemented (the manifest types, the tree)
 
 ## Problem
 
@@ -184,7 +184,7 @@ is an unknown field and so refused, not ignored.
   [service-exposure-templates](service-exposure-templates.md) decided, and Piper's account needs no new
   permission. Any other redeploy does not touch them: a load balancer keeps its address, and nobody waits
   for its finalizer.
-- **The id is a label of the pods**, not of the selector, which cannot change. It makes every
+- **The id is a label of the pods** (`piper.io/deployment`), not of the selector, which cannot change. It makes every
   deploy a rollout, a Restart too.
 - **A deployment is `running` while a pod of it is ready.** Today's test counts the ready pods of the
   Deployment, old ones included. So a service with three of four replicas is `running`
@@ -265,7 +265,7 @@ table `services`, the single access Secret, `RejectExposure`.
 
 | State | Owner | Parent and name | Readers |
 |---|---|---|---|
-| `service_deployments`, in place of `services`: its columns and `id` | serving: Manager adds and deletes rows, `StatusSink` writes their status | the service: key (`project_id`, `name`, `id`) | API, proxy, `execstore` holds |
+| `service_deployments`, in place of `services`: its columns, `id`, and `number`, which says which is the newest: a clock can go back | serving: Manager adds and deletes rows, `StatusSink` writes their status | the service: key (`project_id`, `name`, `id`) | API, proxy, `execstore` holds |
 | `service_history` | serving: the repository, in the transaction that ends a deployment | unchanged | unchanged |
 | access Secret per deployment | serving, k8s driver | the deployment | its pods |
 
@@ -347,7 +347,7 @@ that their access Secret has.
 Each step is complete by itself.
 
 1. **The manifest types** (done): each kind has its own fields, `RejectExposure` is gone. `strategy` then has one place to go.
-2. **The tree**: `service_deployments`, the three rules, the order of commands, the contract with ids. It repairs what is wrong
+2. **The tree** (done): `service_deployments`, the three rules, the order of commands, the contract with ids. It repairs what is wrong
    today. Every driver still ends the old one first.
 3. **k8s**: update the Deployment, `strategy`, Secrets per deployment, states by id.
 4. API, UI, guide.

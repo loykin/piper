@@ -13,6 +13,7 @@ const (
 	LabelWorkloadID   = "piper.io/workload-id"
 	LabelRunID        = "piper.io/run-id"
 	LabelStepName     = "piper.io/step-name"
+	LabelDeployment   = "piper.io/deployment" // which deployment of a server a pod is of
 
 	AnnotationTaskID     = "piper.io/task-id"
 	AnnotationAttempt    = "piper.io/attempt"

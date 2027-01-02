@@ -188,17 +188,18 @@ type recordingServiceDriver struct {
 
 func (d *recordingServiceDriver) ValidateSpec(folderserver.Spec) error { return nil }
 
-func (d *recordingServiceDriver) Deploy(_ context.Context, spec folderserver.Spec) (folderserver.Placement, error) {
+func (d *recordingServiceDriver) Deploy(_ context.Context, spec folderserver.Spec, replaces []folderserver.Server) (folderserver.Placement, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.deploys = append(d.deploys, spec)
+	d.stops += len(replaces)
 	return folderserver.Placement{Endpoint: "http://127.0.0.1:1"}, nil
 }
 func (*recordingServiceDriver) Logs(context.Context, folderserver.Server, string, bool, func(workloadlog.Line) error) error {
 	return nil
 }
 func (*recordingServiceDriver) RemoveLog(context.Context, folderserver.Server) error { return nil }
-func (d *recordingServiceDriver) Stop(context.Context, folderserver.Server) error {
+func (d *recordingServiceDriver) Stop(context.Context, []folderserver.Server) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.stops++

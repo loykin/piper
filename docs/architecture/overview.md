@@ -47,7 +47,7 @@ Target names. Today's owner of each table and key prefix: [components.md](compon
 - Deleting a project is deleting its rows plus the `projects/<p>/` prefix. There is no separate orphan cleanup ([deletion](../playbooks/backend/deletion.md#project-delete)). Notebook/serving history rows deliberately outlive their project ([ADR 0002](../decisions/0002-no-general-soft-delete.md)); that exception stays.
 
 ### 2.2 Hand-offs between stages (P2)
-Target hand-offs. **Today:** a run stores its own copy of the pipeline YAML, not a template version ID (`internal/pipeline/run/model.go`). The service pin (A3) is in place: deploy records the resolved run in `services.run_id`, and Restart, `on_success.deploy` and Pod recreation use a fixed run.
+Target hand-offs. **Today:** a run stores its own copy of the pipeline YAML, not a template version ID (`internal/pipeline/run/model.go`). The service pin (A3) is in place: deploy records the resolved run in `service_deployments.run_id`, and Restart, `on_success.deploy` and Pod recreation use a fixed run.
 
 ```
 Notebook ─snapshot→ TemplateVersion ─run→ Run ─outputs→ Artifact ─deploy (run pinned)→ Service
@@ -57,7 +57,7 @@ Notebook ─snapshot→ TemplateVersion ─run→ Run ─outputs→ Artifact ─
 | Snapshot | Template submit | Immutable. Editing the notebook does not affect existing versions |
 | TemplateVersion | Template submit | Immutable. Target: runs reference it by version ID |
 | Artifact | Step success | Immutable. Owned by its Run |
-| Service model | At deploy, `latest` is resolved once to a run ID and stored on the service record (`services.run_id`); the stored YAML keeps what the user wrote | Restart and Pod recreation use that run. A new model only comes from an explicit redeploy (`POST /services`) or `on_success.deploy`, which pins the run that just finished |
+| Service model | At deploy, `latest` is resolved once to a run ID and stored on the deployment (`service_deployments.run_id`); the stored YAML keeps what the user wrote | Restart and Pod recreation use that run. A new model only comes from an explicit redeploy (`POST /services`) or `on_success.deploy`, which pins the run that just finished |
 
 ## 3. Processing structure — who goes where
 

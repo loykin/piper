@@ -75,7 +75,7 @@ func project(t *testing.T, repos *execstore.Repos, ids ...string) {
 
 func service(t *testing.T, repos *execstore.Repos, projectID, name, runID string) {
 	t.Helper()
-	if err := repos.Serving.Upsert(t.Context(), &serving.Service{ProjectID: projectID, Name: name, RunID: runID, Artifact: "s/m", Status: serving.StatusStopped, YAML: "x"}); err != nil {
+	if _, err := repos.Serving.Add(t.Context(), &serving.Service{ProjectID: projectID, Name: name, RunID: runID, Artifact: "s/m", Status: serving.StatusStopped, YAML: "x"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -143,7 +143,7 @@ func Deletion(t *testing.T, repos *execstore.Repos) {
 	}
 	// Nothing new may need the files of a marked run, or of one that is gone.
 	for _, id := range []string{"mid", "old", "none"} {
-		if err := repos.Serving.Upsert(ctx, &serving.Service{ProjectID: "del-a", Name: "late", RunID: id, Status: serving.StatusStopped}); !errors.Is(err, run.ErrDeleted) {
+		if _, err := repos.Serving.Add(ctx, &serving.Service{ProjectID: "del-a", Name: "late", RunID: id, Status: serving.StatusStopped}); !errors.Is(err, run.ErrDeleted) {
 			t.Errorf("service of %s: %v", id, err)
 		}
 		if err := repos.TensorBoard.Create(ctx, &tensorboard.TensorBoard{ProjectID: "del-a", Name: "late", RunID: id, Status: tensorboard.StatusStopped}); !errors.Is(err, run.ErrDeleted) {

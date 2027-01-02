@@ -190,6 +190,7 @@ func (d *cleanupTestNotebookDriver) DeprovisionVolume(context.Context, *notebook
 // -- minimal serving fakes --
 
 type cleanupTestServiceRepo struct {
+	serving.Repository
 	services   map[string]*serving.Service
 	listCalled bool
 }
@@ -205,18 +206,12 @@ func (r *cleanupTestServiceRepo) key(projectID, name string) string { return pro
 func (r *cleanupTestServiceRepo) Get(_ context.Context, projectID, name string) (*serving.Service, error) {
 	return r.services[r.key(projectID, name)], nil
 }
-func (r *cleanupTestServiceRepo) Upsert(_ context.Context, svc *serving.Service) error {
-	r.services[r.key(svc.ProjectID, svc.Name)] = svc
-	return nil
-}
-func (r *cleanupTestServiceRepo) SetStatusEndpoint(_ context.Context, projectID, name, status, _, endpoint string) error {
-	if s, ok := r.services[r.key(projectID, name)]; ok {
-		s.Status = status
-		s.Endpoint = endpoint
+func (r *cleanupTestServiceRepo) Deployments(_ context.Context, projectID, name string) ([]*serving.Service, error) {
+	if s := r.services[r.key(projectID, name)]; s != nil {
+		return []*serving.Service{s}, nil
 	}
-	return nil
+	return nil, nil
 }
-func (r *cleanupTestServiceRepo) SetRuntime(context.Context, *serving.Service) error { return nil }
 func (r *cleanupTestServiceRepo) List(_ context.Context, projectID string, _ listing.Query) (listing.Page[*serving.Service], error) {
 	r.listCalled = true
 	var out []*serving.Service
@@ -231,23 +226,19 @@ func (r *cleanupTestServiceRepo) Delete(_ context.Context, projectID, name strin
 	delete(r.services, r.key(projectID, name))
 	return nil
 }
-func (r *cleanupTestServiceRepo) AppendHistory(context.Context, *serving.Service) error { return nil }
-func (r *cleanupTestServiceRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*serving.ServiceHistory], error) {
-	return listing.Page[*serving.ServiceHistory]{}, nil
-}
 
 type cleanupTestServiceDriver struct{}
 
 func (d *cleanupTestServiceDriver) ValidateSpec(folderserver.Spec) error { return nil }
 
-func (d *cleanupTestServiceDriver) Deploy(context.Context, folderserver.Spec) (folderserver.Placement, error) {
+func (d *cleanupTestServiceDriver) Deploy(context.Context, folderserver.Spec, []folderserver.Server) (folderserver.Placement, error) {
 	return folderserver.Placement{}, errors.New("not implemented")
 }
 func (*cleanupTestServiceDriver) Logs(context.Context, folderserver.Server, string, bool, func(workloadlog.Line) error) error {
 	return nil
 }
 func (*cleanupTestServiceDriver) RemoveLog(context.Context, folderserver.Server) error { return nil }
-func (d *cleanupTestServiceDriver) Stop(context.Context, folderserver.Server) error    { return nil }
+func (d *cleanupTestServiceDriver) Stop(context.Context, []folderserver.Server) error  { return nil }
 
 // TestProjectDeleteAbortsWhenNotebookCleanupFails proves BE-1's finalizer
 // contract end to end through the real HTTP DELETE /projects/:project_id

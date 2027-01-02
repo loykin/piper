@@ -22,13 +22,12 @@ func NewServingRepo(exec *dbstore.Executor[*sqlx.DB], source string) serving.Rep
 	return &servingRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const serviceSelectCols = `project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, created_at, updated_at`
+const serviceCols = `project_id, name, id, number, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, created_at, updated_at`
 
 func (r *servingRepo) Get(ctx context.Context, projectID, name string) (*serving.Service, error) {
 	var svc serving.Service
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`SELECT ` + serviceSelectCols + ` FROM services WHERE project_id=? AND name=?`)
-		return db.GetContext(ctx, &svc, q, projectID, name)
+		return db.GetContext(ctx, &svc, db.Rebind(`SELECT `+serviceCols+` FROM services WHERE project_id=? AND name=?`), projectID, name)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -39,97 +38,91 @@ func (r *servingRepo) Get(ctx context.Context, projectID, name string) (*serving
 	return &svc, nil
 }
 
-func (r *servingRepo) Upsert(ctx context.Context, svc *serving.Service) error {
+func (r *servingRepo) List(ctx context.Context, projectID string, q listing.Query) (listing.Page[*serving.Service], error) {
+	return listsql.Read[*serving.Service](ctx, r, listsql.Services, serviceCols, listsql.InProject(projectID), q)
+}
+
+func (r *servingRepo) Deployments(ctx context.Context, projectID, name string) ([]*serving.Service, error) {
+	var deployments []*serving.Service
+	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		return db.SelectContext(ctx, &deployments, db.Rebind(`SELECT `+serviceCols+` FROM service_deployments WHERE project_id=? AND name=? ORDER BY number DESC`), projectID, name)
+	})
+	return deployments, err
+}
+
+func (r *servingRepo) Add(ctx context.Context, svc *serving.Service) ([]*serving.Service, error) {
 	now := time.Now()
-	svc.UpdatedAt = now
-	return r.RunTx(ctx, func(ctx context.Context, tx *sqlx.Tx) error {
+	svc.CreatedAt, svc.UpdatedAt = now, now
+	var older []*serving.Service
+	err := r.RunTx(ctx, func(ctx context.Context, tx *sqlx.Tx) error {
 		if err := runsql.Use(ctx, tx, svc.ProjectID, svc.RunID); err != nil {
 			return err
 		}
-		q := tx.Rebind(`INSERT INTO services (project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			 ON CONFLICT(project_id, name) DO UPDATE SET
-			 	run_id=EXCLUDED.run_id, artifact=EXCLUDED.artifact, status=EXCLUDED.status, reason=EXCLUDED.reason,
-				endpoint=EXCLUDED.endpoint, namespace=EXCLUDED.namespace, yaml=EXCLUDED.yaml,
-				created_by=EXCLUDED.created_by, created_at=EXCLUDED.created_at, updated_at=EXCLUDED.updated_at`)
-		_, err := tx.ExecContext(ctx, q,
-			svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.YAML, svc.CreatedBy, now, now)
+		if err := archiveDeployments(ctx, tx, `project_id=? AND name=? AND status='stopped'`, svc.ProjectID, svc.Name); err != nil {
+			return err
+		}
+		if err := tx.SelectContext(ctx, &older, tx.Rebind(`SELECT `+serviceCols+` FROM service_deployments WHERE project_id=? AND name=? ORDER BY number DESC`), svc.ProjectID, svc.Name); err != nil {
+			return err
+		}
+		svc.Number = 1
+		if len(older) > 0 {
+			svc.Number = older[0].Number + 1
+		}
+		_, err := tx.NamedExecContext(ctx, `INSERT INTO service_deployments (`+serviceCols+`)
+			VALUES (:project_id, :name, :id, :number, :run_id, :artifact, :status, :reason, :endpoint, :namespace, :yaml, :created_by, :created_at, :updated_at)`, svc)
+		return err
+	})
+	return older, err
+}
+
+func (r *servingRepo) SetStatus(ctx context.Context, svc *serving.Service, status, reason string) error {
+	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		_, err := db.ExecContext(ctx, db.Rebind(`UPDATE service_deployments SET status=?, reason=?, updated_at=? WHERE project_id=? AND name=? AND id=?`), status, reason, time.Now(), svc.ProjectID, svc.Name, svc.ID)
 		return err
 	})
 }
 
-func (r *servingRepo) SetStatusEndpoint(ctx context.Context, projectID, name, status, reason, endpoint string) error {
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`UPDATE services
-			SET status=?, reason=?,
-			    endpoint=CASE WHEN ? <> '' THEN ? ELSE endpoint END,
-			    updated_at=?
-			WHERE project_id=? AND name=?`)
-		_, err := db.ExecContext(ctx, q,
-			status,
-			reason,
-			endpoint, endpoint,
-			time.Now(), projectID, name)
-		return err
+func (r *servingRepo) End(ctx context.Context, svc *serving.Service, reason string) error {
+	return r.RunTx(ctx, func(ctx context.Context, tx *sqlx.Tx) error {
+		if _, err := tx.ExecContext(ctx, tx.Rebind(`UPDATE service_deployments SET status='stopped', reason=?, updated_at=?
+			WHERE project_id=? AND name=? AND id=? AND status NOT IN ('stopped', 'failed')`), reason, time.Now(), svc.ProjectID, svc.Name, svc.ID); err != nil {
+			return err
+		}
+		return archiveDeployments(ctx, tx, `project_id=? AND name=? AND id=?
+			AND number < (SELECT MAX(number) FROM service_deployments WHERE project_id=? AND name=?)`,
+			svc.ProjectID, svc.Name, svc.ID, svc.ProjectID, svc.Name)
 	})
 }
 
 func (r *servingRepo) SetRuntime(ctx context.Context, svc *serving.Service) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`UPDATE services
-			SET endpoint=?, namespace=?, updated_at=?
-			WHERE project_id=? AND name=?`)
-		_, err := db.ExecContext(ctx, q,
-			svc.Endpoint, svc.Namespace, time.Now(), svc.ProjectID, svc.Name)
+		_, err := db.ExecContext(ctx, db.Rebind(`UPDATE service_deployments SET endpoint=?, namespace=?, updated_at=? WHERE project_id=? AND name=? AND id=?`), svc.Endpoint, svc.Namespace, time.Now(), svc.ProjectID, svc.Name, svc.ID)
 		return err
 	})
 }
 
-func (r *servingRepo) List(ctx context.Context, projectID string, q listing.Query) (listing.Page[*serving.Service], error) {
-	return listsql.Read[*serving.Service](ctx, r, listsql.Services, serviceSelectCols, listsql.InProject(projectID), q)
-}
-
-// Delete archives the current row into service_history and removes it from
-// services in a single transaction — see notebookRepo.Delete's doc comment
-// for why a history-insert failure must not let the live row disappear
-// silently.
 func (r *servingRepo) Delete(ctx context.Context, projectID, name string) error {
 	return r.RunTx(ctx, func(ctx context.Context, tx *sqlx.Tx) error {
-		var svc serving.Service
-		q := tx.Rebind(`SELECT ` + serviceSelectCols + ` FROM services WHERE project_id=? AND name=?`)
-		err := tx.GetContext(ctx, &svc, q, projectID, name)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			// Nothing to archive; still remove the (already-absent) row below
-			// so Delete stays idempotent, matching the prior behavior.
-		case err != nil:
-			return err
-		default:
-			if err := appendServiceHistory(ctx, tx, &svc); err != nil {
-				return fmt.Errorf("append history: %w", err)
-			}
-		}
-		q = tx.Rebind(`DELETE FROM services WHERE project_id=? AND name=?`)
-		_, err = tx.ExecContext(ctx, q, projectID, name)
+		return archiveDeployments(ctx, tx, `project_id=? AND name=?`, projectID, name)
+	})
+}
+
+// archiveDeployments moves the deployments that match where, all ended, to service_history.
+func archiveDeployments(ctx context.Context, tx *sqlx.Tx, where string, args ...any) error {
+	var ended []*serving.Service
+	if err := tx.SelectContext(ctx, &ended, tx.Rebind(`SELECT `+serviceCols+` FROM service_deployments WHERE `+where+` ORDER BY number`), args...); err != nil {
 		return err
-	})
-}
-
-// appendServiceHistory is shared by AppendHistory (its own transaction) and
-// Delete (inside Delete's transaction) so both go through identical SQL.
-// sqlx.ExtContext is satisfied by both *sqlx.DB and *sqlx.Tx.
-func appendServiceHistory(ctx context.Context, execer sqlx.ExtContext, svc *serving.Service) error {
-	q := execer.Rebind(`INSERT INTO service_history (project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, deployed_at, stopped_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-	_, err := execer.ExecContext(ctx, q,
-		svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.YAML, svc.CreatedBy, svc.CreatedAt, svc.UpdatedAt)
-	return err
-}
-
-func (r *servingRepo) AppendHistory(ctx context.Context, svc *serving.Service) error {
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return appendServiceHistory(ctx, db, svc)
-	})
+	}
+	for _, svc := range ended {
+		if _, err := tx.NamedExecContext(ctx, `INSERT INTO service_history (project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, deployed_at, stopped_at)
+			VALUES (:project_id, :name, :run_id, :artifact, :status, :reason, :endpoint, :namespace, :yaml, :created_by, :created_at, :updated_at)`, svc); err != nil {
+			return fmt.Errorf("append history: %w", err)
+		}
+		if _, err := tx.NamedExecContext(ctx, `DELETE FROM service_deployments WHERE project_id=:project_id AND name=:name AND id=:id`, svc); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r *servingRepo) ListHistory(ctx context.Context, projectID string, q listing.Query) (listing.Page[*serving.ServiceHistory], error) {

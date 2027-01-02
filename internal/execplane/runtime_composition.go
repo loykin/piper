@@ -193,23 +193,18 @@ func tensorboardServers(cfg Config) folderServers {
 	}
 }
 
-// folderReport is how a driver reports a state (the Update of a component's status sink).
-type folderReport func(ctx context.Context, projectID, name, status, reason, endpoint string) error
-
 // composeFolderDriver makes a component's own instance of the runtime's driver. The
 // observer is nil on docker and baremetal, which watch each server themselves.
-func composeFolderDriver(cfg Config, credentials *credential.Store, servers folderServers, report folderReport) (folderserver.Driver, runtimeObserver, error) {
+func composeFolderDriver(cfg Config, credentials *credential.Store, servers folderServers, report folderserver.Report) (folderserver.Driver, runtimeObserver, error) {
 	// Docker and baremetal share the local driver and the life of a server
 	// (hostserver); they differ in the engine and in how a server starts on it.
 	local := func(engine hostserver.Engine, backend host.Backend) (folderserver.Driver, runtimeObserver, error) {
 		d := host.New(host.Config{
-			Engine:      engine,
-			Backend:     backend,
-			PortRange:   servers.portRange,
-			EnvResolver: credentials.ResolveEnv,
-			ReportStatus: func(projectID, name, status, reason string) error {
-				return report(context.Background(), projectID, name, status, reason, "")
-			},
+			Engine:       engine,
+			Backend:      backend,
+			PortRange:    servers.portRange,
+			EnvResolver:  credentials.ResolveEnv,
+			ReportStatus: report,
 		})
 		// Same as the notebook local driver: reattach or report what changed
 		// while the server was down.
@@ -241,9 +236,7 @@ func composeFolderDriver(cfg Config, credentials *credential.Store, servers fold
 			ArtifactPullPolicy:   corev1.PullPolicy(cfg.Runtime.K8s.ImagePullPolicy),
 			PodTemplate:          cfg.Runtime.K8s.PodTemplate,
 			EnvResolver:          credentials.ResolveEnv,
-			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
-				return report(context.Background(), projectID, name, status, reason, endpoint)
-			},
+			ReportStatus:         report,
 		})
 		if err != nil {
 			return nil, nil, fmt.Errorf("create %s k8s driver: %w", servers.kind, err)
@@ -256,7 +249,9 @@ func composeFolderDriver(cfg Config, credentials *credential.Store, servers fold
 
 func composeServingRuntime(cfg Config, repos *execstore.Repos, credentials *credential.Store) (*serving.Manager, runtimeObserver, error) {
 	status := serving.NewStatusSink(repos.Serving)
-	driver, observer, err := composeFolderDriver(cfg, credentials, servingServers(cfg), status.Update)
+	driver, observer, err := composeFolderDriver(cfg, credentials, servingServers(cfg), func(s folderserver.Server, state, reason string) error {
+		return status.Update(context.Background(), s.ProjectID, s.Name, s.Deployment, state, reason)
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -265,7 +260,9 @@ func composeServingRuntime(cfg Config, repos *execstore.Repos, credentials *cred
 
 func composeTensorBoardRuntime(cfg Config, repos *execstore.Repos, credentials *credential.Store) (*tensorboard.Manager, runtimeObserver, error) {
 	status := tensorboard.NewStatusSink(repos.TensorBoard)
-	driver, observer, err := composeFolderDriver(cfg, credentials, tensorboardServers(cfg), status.Update)
+	driver, observer, err := composeFolderDriver(cfg, credentials, tensorboardServers(cfg), func(s folderserver.Server, state, reason string) error {
+		return status.Update(context.Background(), s.ProjectID, s.Name, state, reason)
+	})
 	if err != nil {
 		return nil, nil, err
 	}

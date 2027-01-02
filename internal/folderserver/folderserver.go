@@ -32,7 +32,11 @@ const (
 // its health path.
 const StartLimit = 10 * time.Minute
 
-// ErrNotFound is the answer to a report about a server that has no row.
+// Report is how a driver tells the state of a deployment. ErrNotFound answers one
+// about a deployment that has no row; the driver drops it.
+type Report func(s Server, status, reason string) error
+
+// ErrNotFound: there is no row of that server.
 var ErrNotFound = errors.New("server not found")
 
 // Folder is how a workload gets the folder. It is built only by internal/access
@@ -57,6 +61,9 @@ type Fetch struct {
 type Spec struct {
 	ProjectID string
 	Name      string
+	// Deployment is the id of this run of the server, which its workload carries
+	// and every report names. Empty where a name has only one at a time.
+	Deployment string
 
 	Folder    Folder
 	FolderEnv string // the variable that tells the program where the folder is
@@ -103,9 +110,10 @@ type Placement struct {
 
 // Server is a deployed server, with the YAML it was deployed from.
 type Server struct {
-	ProjectID string
-	Name      string
-	YAML      string
+	ProjectID  string
+	Name       string
+	Deployment string // Spec.Deployment
+	YAML       string
 }
 
 // Blocks reads spec.options and spec.driver, which every manifest has, of the stored
@@ -135,13 +143,14 @@ type Driver interface {
 	// image; k8s: an image and a namespace in runtime.namespaces). Spec.Folder may
 	// be empty.
 	ValidateSpec(spec Spec) error
-	// Deploy starts the server and returns before it runs; its states are reported
-	// from then on.
-	Deploy(ctx context.Context, spec Spec) (Placement, error)
-	// Stop ends the deployment and reports it stopped before returning nil.
-	// That is the driver's last report for this deployment; the next Deploy of
-	// the name is a new one.
-	Stop(ctx context.Context, s Server) error
+	// Deploy runs spec in place of replaces, the other deployments of its name.
+	// The driver alone decides when those end, and reports each one stopped with
+	// history.ReasonReplaced then. Deploy returns before the server runs; its
+	// states are reported from then on. After an error those not reported still run.
+	Deploy(ctx context.Context, spec Spec, replaces []Server) (Placement, error)
+	// Stop ends the deployments, all that a name has, and reports each one stopped
+	// before returning nil. That is the driver's last report about them.
+	Stop(ctx context.Context, deployments []Server) error
 	// Logs reads the log the runtime keeps of s as workloadlog.Read does,
 	// with the values of its env masked.
 	Logs(ctx context.Context, s Server, cursor string, follow bool, emit func(workloadlog.Line) error) error

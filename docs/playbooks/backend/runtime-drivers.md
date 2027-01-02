@@ -68,7 +68,8 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   (`scripts/check-host-servers.sh`).
 - An engine keeps the whole `hostserver.Server` with the workload (the container's
   labels, the process's meta file), under a name that is the project and the name,
-  not cut. `Engine.Stop` returns when nothing of the server is left but its log, and
+  not cut. `Server.Deployment` is part of it: a stop is of that one alone, and every report names
+  it; a notebook and a TensorBoard have one at a time and leave it empty. `Engine.Stop` returns when nothing of the server is left but its log, and
   one that is gone already is a success.
 - An error of the Docker daemon says that it could not be asked, never that a container
   ended, stopped or left no result. Only "not found" is an answer. Ask through

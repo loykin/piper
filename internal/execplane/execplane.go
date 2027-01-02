@@ -382,7 +382,6 @@ func New(cfg Config) (*App, error) {
 		StepRepo:               repos.Step,
 		ScheduleRepo:           repos.Schedule,
 		ProjectRepo:            repos.Project,
-		ServingRepo:            repos.Serving,
 		TemplateVersions:       repos.PipelineTemplate.Get,
 		Queue:                  q,
 		Credentials:            credentialStore,
@@ -391,7 +390,7 @@ func New(cfg Config) (*App, error) {
 		MisfireGracePeriod:     cfg.Schedule.MisfireGracePeriod,
 		StartedAt:              p.startedAt,
 		OnRunStart:             cfg.Hooks.OnRunStart,
-		DeployService:          p.deployService,
+		DeployRun:              p.deployRun,
 		EnqueuePipelineCreated: enqueuePipelineCreated,
 	})
 

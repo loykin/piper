@@ -19,7 +19,7 @@ func ExperimentPageMigration(t *testing.T, cfg store.DBConfig) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, statement := range []string{
+	for _, statement := range append(slices.Clone(beforeDeployments),
 		// Undoes 00009.
 		`ALTER TABLE experiment_charts RENAME COLUMN page_json TO charts_json`,
 		`INSERT INTO projects (id, created_at) VALUES ('old', CURRENT_TIMESTAMP)`,
@@ -41,7 +41,7 @@ func ExperimentPageMigration(t *testing.T, cfg store.DBConfig) {
 		// Undoes 00010.
 		`DROP INDEX idx_runs_experiment`,
 		`DELETE FROM goose_execution_version WHERE version_id >= 7`,
-	} {
+	) {
 		if _, err := repos.DB().Exec(statement); err != nil {
 			t.Fatal(err)
 		}

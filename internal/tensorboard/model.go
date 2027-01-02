@@ -50,8 +50,8 @@ type Repository interface {
 	Get(ctx context.Context, projectID, name string) (*TensorBoard, error)
 	// List returns those of projectID, newest first.
 	List(ctx context.Context, projectID string, q listing.Query) (listing.Page[*TensorBoard], error)
-	// SetStatus writes status with its reason. An empty endpoint keeps the stored one.
-	SetStatus(ctx context.Context, projectID, name, status, reason, endpoint string) error
+	// SetStatus writes status with its reason.
+	SetStatus(ctx context.Context, projectID, name, status, reason string) error
 	// SetPlacement records where the driver put it. It does not touch the status,
 	// which the runtime may already have reported.
 	SetPlacement(ctx context.Context, projectID, name string, placed folderserver.Placement) error

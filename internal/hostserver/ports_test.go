@@ -24,7 +24,7 @@ func (f *fixture) load(name string, port int) (hostserver.Server, error) {
 
 func (f *fixture) end(name string) {
 	f.t.Helper()
-	if err := f.Stop(f.t.Context(), "proj", name); err != nil {
+	if err := f.Stop(f.t.Context(), hostserver.Server{ProjectID: "proj", Name: name}, ""); err != nil {
 		f.t.Fatal(err)
 	}
 	f.want(hostserver.StatusStopped)

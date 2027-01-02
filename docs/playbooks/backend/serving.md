@@ -5,28 +5,40 @@
 
 ## Manager
 
-- `serving.Manager` validates a ModelService (manifest rules, then the
-  runtime driver's gate `Driver.ValidateSpec`: placement.runtime and the
+- A service is a name; its deployments are the rows of `service_deployments`, and what the
+  service is now is the view `services`: the newest deployment that runs, or else the newest.
+  Nobody writes to the view or works the status of a service out anywhere else. `Repository.Get`
+  and `List` read it; `serving.Newest` is the version that is wanted, which Restart and
+  `on_success.deploy` start from. The newest has the highest `number`, not the latest time: a
+  clock can go back ([design](../../design/service-replacement.md)).
+- `serving.Manager` runs one command per service at a time (`turns`), and the last one counts.
+  Nothing slow belongs under that lock: the model is read before. A command that starts from a
+  deployment hands it to `Manager.Deploy` as `from`, and is `ErrNotNewest`, a 409, when somebody
+  has deployed or deleted meanwhile (`TestDeploysAtOnceTakeTurns`,
+  `TestAutoDeployDoesNotUndoALaterDeploy`).
+- `Manager.Deploy` is the only deploy entry point. It validates a ModelService (manifest rules,
+  then the runtime driver's gate `Driver.ValidateSpec`: placement.runtime and the
   runtime's image/namespace rules, also with an empty placement) before
-  writing any row or stopping the running version, so a rejected redeploy
-  answers 400 and leaves the current service untouched. Manager alone marks
-  a deployment failed; callers must not.
-- Serving status writes carry a reason the same way
-  (`Repository.SetStatusEndpoint(…, status, reason, …)`,
-  `services.reason` / `service_history.reason`): a deploy error, a health check
+  writing any row, so a rejected redeploy answers 400 and leaves the current service
+  untouched; it adds a deployment and hands the driver the older ones to replace. How and when
+  those end is the driver's alone; do not stop anything in Manager for a deploy. Manager alone
+  marks a deployment failed; callers must not.
+- Serving status writes carry a reason the same way (`Repository.SetStatus`,
+  `service_deployments.reason` / `service_history.reason`): a deploy error, a health check
   that did not succeed in time or the last output line before the process or
   container exited (`hostserver.Runtime`), and on K8s the exited container's
   exit code, reason and termination message, or why its image cannot be pulled.
-- `Driver.Stop` ends the deployment and reports `stopped`, its last report for
-  that deployment; `Manager.Stop` only calls it. There is no `stopping`
-  status, and a `failed` service keeps `failed` and its reason
-  (`StatusSink.Update`), so the history row Delete archives is the real
+- `Driver.Stop` ends the deployments it is given, all of a service, and reports each `stopped`,
+  its last report about them. There is no `stopping`
+  status, and a `failed` deployment keeps `failed` and its reason
+  (`StatusSink.Update`), so its history row is the real
   outcome. If the driver fails, nothing is written
-  (`TestManagerStopDriverFailureLeavesStatusUnchanged`). A report after Stop's
+  (`TestTheOldOneCannotBeStopped`). A report after Stop's
   would leave a stopped service `running`, so each driver makes them under one
   lock: `hostserver.Runtime` checks that the deployment is still current, the K8s
   driver does not stop within an `Observe` tick
-  (`TestObserveDoesNotReviveAStoppedService`).
+  (`TestObserveDoesNotReviveAStoppedService`). A report about a deployment that has no row
+  is dropped.
 
 - No status clears the address (`endpoint`) Deploy assigned: a failed service
   on K8s may run again at it. Whether a service can be reached is its status,
@@ -36,15 +48,13 @@
 
 - `service_history` holds one row per deployment that ended, under the end
   status rule notebook history follows (`internal/history`): `stopped` or
-  `failed`, never a live status. `Manager.Replace` is the only deploy entry
-  point; when a deployment of the same name exists it stops it and archives
-  it before writing the new row: a live one as `stopped` with reason
-  `replaced` (`history.ReasonReplaced`), a `stopped` or `failed` one as it is
-  (`TestManagerReplaceArchivesEndedDeployment`). `Repository.Delete` archives
-  the row Delete has already stopped.
-- A row's end is the service's `updated_at`, the moment it stopped or failed,
-  not the later delete or redeploy that archives it; a live deployment that a
-  redeploy replaces ends then. So a report that changes nothing (drivers
+  `failed`, never a live status. The repository alone moves a deployment there, in the
+  transaction that ends it (`End`), adds the next one (`Add`) or deletes the service
+  (`Delete`): when it has ended and there is a newer one. The newest stays and shows why there is
+  no service. The driver says `replaced` (`history.ReasonReplaced`) of a live one that it
+  ended for a newer one (`TestReplacedDeploymentsGoToTheHistory`).
+- A row's end is the deployment's `updated_at`, the moment it stopped or failed,
+  not the later delete or redeploy that archives it. So a report that changes nothing (drivers
   repeat them after a server restart) is not written (`StatusSink.Update`).
 - The wire shape is `history.Entry` plus the service's own fields; the
   columns `deployed_at`/`stopped_at` are `started_at`/`ended_at` on the wire,
@@ -64,7 +74,8 @@
   ([runtime-drivers](runtime-drivers.md#lifecycle-and-reporting)) and
   its docker/process backends for what it runs,
   selected the same way in `internal/execplane/runtime_composition.go`
-  (`composeServingRuntime`). The manager's deploy (through `Replace`) is fully
+  (`composeServingRuntime`). It ends the deployment it replaces first: a name has one
+  port and one set of files on a host. The manager's deploy is fully
   synchronous: it writes the row as `starting` *before* `Driver.Deploy`, so a
   status the runtime reports while Deploy is still running (a process that
   exits at once, a K8s Deployment the observer already lists) has a row to
@@ -112,12 +123,12 @@
   `deployService` calls `serving.Manager.Validate` *before* resolving the
   model, and a source that does not exist (`artifact.ErrNotFound`) is a
   400 before anything is stopped or replaced; keep that order.
-  `deployService(ctx, projectID, yaml, pinnedRunID)` is the only deploy
+  `deployService(ctx, projectID, yaml, pinnedRunID, from)` is the only deploy
   path (overview §2.2, A3), and it replaces. Only the `POST /services` handler
   refuses a name in use: 409 `service_exists` unless `?replace=true`
   (`TestCreateServiceOverExistingNeedsReplace`). `POST /services` passes `""`
-  and resolves the YAML's `run`; `RestartService` passes the stored `services.run_id`;
-  `on_success.deploy` (`runlifecycle.HandleRunSuccess`) passes the run that
+  and resolves the YAML's `run`; `RestartService` passes the newest deployment's `run_id`;
+  `on_success.deploy` (`App.deployRun`) passes the run that
   just finished. A pin replaces only the `from_artifact.run` handed to the
   resolver: the stored YAML is always the bytes the user sent (never
   re-marshaled), and a pinned run that is gone is

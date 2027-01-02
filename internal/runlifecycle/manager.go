@@ -16,7 +16,6 @@ import (
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/schedule"
 	ischeduler "github.com/loykin/piper/internal/scheduler"
-	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
 )
 
@@ -26,7 +25,6 @@ type Deps struct {
 	StepRepo     run.StepRepository
 	ScheduleRepo schedule.Repository
 	ProjectRepo  project.ExecutionRepository
-	ServingRepo  serving.Repository // reads: on_success.deploy
 	// TemplateVersions loads a pipeline template version of a project
 	// (template.Repository.Get): runs started from a version read its YAML
 	// and snapshot through it, and Rerun, Retry and recovery re-derive the
@@ -47,9 +45,9 @@ type Deps struct {
 
 	// Callback hooks — plain func values so this package never imports piper.
 	OnRunStart func(ctx context.Context, runID string, pl *pipeline.Pipeline)
-	// DeployService deploys yamlBytes pinned to runID (empty resolves the
-	// YAML's run).
-	DeployService func(ctx context.Context, projectID string, yamlBytes []byte, runID string) (*serving.Service, error)
+	// DeployRun deploys the newest version of a service with the model of runID;
+	// folderserver.ErrNotFound when there is no such service.
+	DeployRun func(ctx context.Context, projectID, service, runID string) error
 	// EnqueuePipelineCreated durably records a pipeline_run.created MLflow
 	// export event (docs/design/mlflow-tracking-adapter.md section 7.1) for a
 	// newly created run, if the project has an MLflow integration

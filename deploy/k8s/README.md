@@ -17,29 +17,26 @@ starts use the same version by themselves. For an image you built, put its name 
 `server.yaml` and in `runtime.pipeline_runner.image` of `piper.yaml`.
 
 ```bash
-./deploy/k8s/install.sh
+kubectl apply -k deploy/k8s
+kubectl -n piper rollout status deployment/piper-server
 kubectl -n piper port-forward service/piper-server 8080:8080
 ```
 
 Open <http://localhost:8080>. The first browser visit guides you through creating
-the initial administrator.
+the initial administrator. The cluster needs a default StorageClass for the volume.
 
-The installer creates `piper-server-secrets` once and reuses it on later runs.
-It contains the authentication signing key, the credential-encryption key, the
+The server generates its keys into its volume, `piper-server-data`, at the first
+start: the authentication signing key, the credential-encryption key, the
 `workload_key` that signs the per-project tokens pods present to Piper's
 `/store` endpoint (every pipeline Job reaches the artifact store through it,
 whatever the backend), and the `metrics_token` that `/metrics` accepts as a
-bearer token. Rotating `workload_key` invalidates every project token.
-Back up that Secret and the `piper-server-data` PVC together. Losing or rotating
-the authentication key invalidates sessions; losing the encryption key makes
-stored credentials unreadable.
+bearer token. Back up that PVC. Losing the authentication key invalidates sessions,
+losing the encryption key makes stored credentials unreadable, and another
+`workload_key` invalidates every project token.
 
-To manage secrets yourself, create `piper-server-secrets` with the four keys shown
-in `server-secret.example.yaml`, then run:
-
-```bash
-kubectl apply -k deploy/k8s
-```
+To manage the keys yourself, create the Secret `piper-server-secrets` of
+`server-secret.example.yaml` before the first start. An installation that has the
+Secret keeps using it; back it up with the PVC.
 
 The base deployment uses Piper's built-in file artifact store. For shared
 production workloads, configure an S3-compatible store using

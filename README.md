@@ -33,29 +33,74 @@ scheduler, or full model-governance platform.
 
 ## Quick start
 
-### Download and run
+An installation runs its work in one place. Pick it, and go on with
+[First steps](#first-steps). Each keeps its data in `piper-data`, or in a volume on
+Kubernetes.
 
-Every [release](https://github.com/loykin/piper/releases) has the server with its UI
-for Linux and macOS, as `piper_<linux|darwin>_<amd64|arm64>.tar.gz`. On an
-Apple Silicon Mac:
+### Bare metal
+
+The work runs as processes on this computer, with the programs it has. On an Apple
+Silicon Mac:
 
 ```bash
 curl -L https://github.com/loykin/piper/releases/latest/download/piper_darwin_arm64.tar.gz | tar xz
 ./piper server
 ```
 
-The archive holds `piper` and a `config/piper.yaml` for a single-node bare-metal
-runtime. For a container, see [Docker deployment](#docker-deployment).
+Every [release](https://github.com/loykin/piper/releases) has such an archive for Linux
+and macOS: `piper_<linux|darwin>_<amd64|arm64>.tar.gz`. The example needs `python3`.
+
+### Docker
+
+The work runs in containers, and Piper beside them on the host. On **Linux**, as a user
+who can use Docker (`arm64` for an ARM computer):
+
+```bash
+curl -L https://github.com/loykin/piper/releases/latest/download/piper_linux_amd64.tar.gz | tar xz
+PIPER_RUNTIME_TYPE=docker PIPER_RUNTIME_WORKLOAD_URL=http://172.17.0.1:8081 ./piper server
+```
+
+On an Apple Silicon **Mac** with Docker Desktop, the steps need the Linux program too, as
+`piper-arm64` beside the other:
+
+```bash
+curl -L https://github.com/loykin/piper/releases/latest/download/piper_darwin_arm64.tar.gz | tar xz
+curl -L https://github.com/loykin/piper/releases/latest/download/piper_linux_arm64.tar.gz | tar xzO piper > piper-arm64
+chmod +x piper-arm64
+PIPER_RUNTIME_TYPE=docker PIPER_RUNTIME_WORKLOAD_URL=http://host.docker.internal:8081 ./piper server
+```
+
+The URL is where containers find Piper's store. To run Piper itself in a container on a
+Linux server, see [Docker deployment](#docker-deployment).
+
+### Kubernetes
+
+The work runs as Jobs, StatefulSets and Deployments in the namespace `piper`, and so does
+Piper. The cluster needs a default StorageClass, and this computer `kubectl` and `git`:
+
+```bash
+kubectl apply -k https://github.com/loykin/piper//deploy/k8s
+kubectl -n piper rollout status deployment/piper-server
+kubectl -n piper port-forward service/piper-server 8080:8080
+```
+
+`kubectl delete namespace piper` removes it with all its data. For an installation you
+keep, see [Kubernetes deployment](#kubernetes-deployment).
+
+### First steps
 
 Open <http://localhost:8080>. On the first visit, Piper asks you to create the
 initial system administrator and offers to add an example pipeline. To see the
 whole way once: run `example-house-price` from Templates, open the run, choose
 Deploy on its `model` artifact, and deploy the service. **Open** on the service
-calls the model.
+calls the model. On Docker and Kubernetes the first run waits for the image
+`python:3.12-slim`.
 
 ![The example pipeline in the editor](docs/assets/editor.png)
 
 ![The model of a run, deployed as a service](docs/assets/service.png)
+
+## Other ways to run it
 
 ### Build and run from this repository
 
@@ -169,9 +214,9 @@ The default path is project-relative:
 Use another file explicitly when needed:
 
 ```bash
-piper --config ./deploy/docker/piper.yaml config validate
-piper --config ./deploy/docker/piper.yaml config show
-piper --config ./deploy/docker/piper.yaml server
+piper --config ./config/piper.yaml config validate
+piper --config ./config/piper.yaml config show
+piper --config ./config/piper.yaml server
 ```
 
 Environment variables override file values. Names are derived from YAML paths:
@@ -316,31 +361,10 @@ Rules:
   submitted Pipeline, Notebook, or ModelService manifests, not to
   `runtime.*` — `runtime.namespaces` (k8s) is an allowlist, not a workload
   default
-- a Docker pipeline step runs by bind-mounting Piper's own running binary
-  (`os.Executable()`) into the step's container and executing it there as
-  `piper agent exec`. That only works if the Piper process itself is a Linux
-  binary — on a non-Linux host (macOS, Windows), run Piper inside a Linux
-  container using a cross-compiled `bin/piper-arm64` / `bin/piper-amd64` from
-  `make build-linux-arm64` / `make build-linux`, not the host-native
-  `piper` binary. For example, on Apple Silicon:
-
-```bash
-make build-linux-arm64
-docker run -d --name piper \
-  --add-host host.docker.internal:host-gateway \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  -v "$PWD/bin/piper-arm64:$PWD/bin/piper-arm64:ro" \
-  -v "$PWD/config:$PWD/config" \
-  --entrypoint "$PWD/bin/piper-arm64" \
-  -p 8080:8080 -p 8081:8081 \
-  alpine:3.20 --config "$PWD/config/piper.yaml" server
-```
-
-Running the host-native binary directly still starts the server, but every
-dispatched Docker step fails immediately (the container exits without ever
-writing a result file, since the mounted binary can't execute inside the
-step's Linux container) — the error and exit code depend on the step image's
-init/shell, but none of them produce a working step.
+- a Docker step runs the `piper` binary, mounted into its container, so that has to be
+  a Linux one. On macOS, Piper takes `piper-<arm64|amd64>` beside its own binary, which
+  `make build-linux-native` makes in `bin/`, or the file `PIPER_DOCKER_AGENT_BINARY` names;
+  without it the server does not start
 
 `placement.runtime` in a Pipeline, Notebook or ModelService manifest may be left
 empty or match `runtime.type`; any other value is refused.
@@ -860,35 +884,30 @@ Piper is 0.0.x a release can change manifests or settings.
 
 ## Docker deployment
 
-The Compose deployment runs a persistent single-node server with a direct
-in-process runtime:
+[`deploy/docker-compose.yaml`](deploy/docker-compose.yaml) runs Piper itself in a
+container on a Linux host, and its work in containers beside it. In the folder that is to
+hold its data:
 
 ```bash
-docker compose -f deploy/docker-compose.yaml up -d
-docker compose -f deploy/docker-compose.yaml logs -f piper
-curl http://localhost:8080/health
+curl -LO https://raw.githubusercontent.com/loykin/piper/master/deploy/docker-compose.yaml
+docker compose up -d
+docker compose logs -f piper
 ```
 
-The `piper-data` volume preserves SQLite data, local artifacts, notebooks, and
-generated server keys.
+Open <http://localhost:8080>. Everything is in `./piper-data`: the databases, artifacts,
+notebooks and generated keys. Start it from the same folder each time. The container has
+the Docker socket, which is as good as root on the host, and shares the host's network, so
+ports 8080 and 8081 are open on every interface; `PIPER_PORT` changes the first. Where
+Docker's default network is not `172.17.0.1`, set `PIPER_WORKLOAD_URL`.
+
+On Docker Desktop this needs **Enable host networking** in its settings; the
+[quick start](#docker) does not.
 
 Use a locally built image:
 
 ```bash
 make docker
-PIPER_IMAGE=piper/piper:latest \
-  docker compose -f deploy/docker-compose.yaml up -d
-```
-
-Equivalent one-container deployment:
-
-```bash
-docker volume create piper-data
-docker run --name piper --restart unless-stopped -p 8080:8080 \
-  -v ./deploy/docker/piper.yaml:/etc/piper/piper.yaml:ro \
-  -v piper-data:/var/lib/piper \
-  ghcr.io/loykin/piper:latest \
-  --config=/etc/piper/piper.yaml server
+PIPER_IMAGE=piper/piper:latest docker compose -f deploy/docker-compose.yaml up -d
 ```
 
 ## Kubernetes deployment
@@ -904,14 +923,12 @@ The checked-in Kustomize deployment creates:
 Install it with:
 
 ```bash
-./deploy/k8s/install.sh
+kubectl apply -k deploy/k8s
 kubectl -n piper port-forward service/piper-server 8080:8080
 ```
 
-The installer creates `piper-server-secrets` once and preserves it on later
-runs. It contains the authentication signing key, credential-encryption key,
-the `workload_key` that signs per-project `/store` tokens, and the
-`metrics_token` for `/metrics`. Pods reach `/store` through the
+The server generates its keys into its volume at the first start; to manage them
+yourself, see [`deploy/k8s/README.md`](deploy/k8s/README.md#install). Pods reach `/store` through the
 `piper-workload` Service (port 8081), which exposes only the workload
 listener; `piper-server` (port 8080) serves the UI and API.
 
@@ -938,7 +955,7 @@ kind load docker-image piper/piper:latest
 
 Before installing, put the image loaded into kind in `server.yaml`, and in
 `piper.yaml` for the pods Piper starts, which would otherwise pull the published
-one. Then run `./deploy/k8s/install.sh`.
+one. Then run `kubectl apply -k deploy/k8s`.
 
 ```yaml
 runtime:

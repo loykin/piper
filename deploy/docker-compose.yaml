@@ -1,26 +1,27 @@
+# Piper in a container on a Linux host, with the work in containers beside it
+# (README.md "Docker deployment"). The Docker socket gives it the whole host.
+#
+# It shares the host's network, because it reaches notebooks and services at
+# 127.0.0.1, where Docker publishes them. Docker mounts a path of the host into a
+# step or service, so the data folder has the same path inside and outside, and
+# the piper binary, which steps run, is copied there.
 services:
   piper:
     image: ${PIPER_IMAGE:-ghcr.io/loykin/piper:latest}
-    command: ["--config=/etc/piper/piper.yaml", "server"]
+    network_mode: host
     init: true
-    read_only: true
     restart: unless-stopped
     stop_grace_period: 30s
-    security_opt:
-      - no-new-privileges:true
-    ports:
-      - "${PIPER_PORT:-8080}:8080"
+    working_dir: ${PWD}/piper-data
+    entrypoint: ["sh", "-c", "cp -f /piper ./piper-agent && exec /piper server"]
+    environment:
+      PIPER_SERVER_HTTP_ADDR: ":${PIPER_PORT:-8080}"
+      PIPER_SERVER_DATA_DIR: ${PWD}/piper-data
+      PIPER_NOTEBOOK_NOTEBOOKS_ROOT: ${PWD}/piper-data/notebooks
+      PIPER_RUNTIME_TYPE: docker
+      # The host as containers on Docker's default network see it.
+      PIPER_RUNTIME_WORKLOAD_URL: ${PIPER_WORKLOAD_URL:-http://172.17.0.1:8081}
+      PIPER_DOCKER_AGENT_BINARY: ${PWD}/piper-data/piper-agent
     volumes:
-      - ./docker/piper.yaml:/etc/piper/piper.yaml:ro
-      - piper-data:/var/lib/piper
-    tmpfs:
-      - /tmp
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
-      interval: 10s
-      timeout: 3s
-      retries: 10
-      start_period: 10s
-
-volumes:
-  piper-data:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${PWD}/piper-data:${PWD}/piper-data

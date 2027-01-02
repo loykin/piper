@@ -24,6 +24,9 @@ spec:
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
+        # Not at every start: it would open the generated keys to the group, and the
+        # server refuses such a file.
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -50,26 +53,32 @@ spec:
             - name: tunnel
               containerPort: 9090
           env:
+            # Without this Secret the server generates its keys into its volume
+            # (server-secret.example.yaml).
             - name: PIPER_SERVER_AUTH_SIGNING_KEY
               valueFrom:
                 secretKeyRef:
                   name: piper-server-secrets
                   key: auth_signing_key
+                  optional: true
             - name: PIPER_SERVER_SECRET_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:
                   name: piper-server-secrets
                   key: secret_encryption_key
+                  optional: true
             - name: PIPER_SERVER_WORKLOAD_KEY
               valueFrom:
                 secretKeyRef:
                   name: piper-server-secrets
                   key: workload_key
+                  optional: true
             - name: PIPER_SERVER_METRICS_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: piper-server-secrets
                   key: metrics_token
+                  optional: true
             # Artifact storage is configured once here. Direct Kubernetes
             # pipeline Jobs receive the effective URL per task.
             - name: PIPER_STORAGE_URL

@@ -452,12 +452,6 @@ jobs:
 
       - name: Smoke test committed Kubernetes manifests
         run: |
-          kubectl apply -f deploy/k8s/namespace.yaml
-          kubectl -n piper create secret generic piper-server-secrets \
-            --from-literal=auth_signing_key=test-auth-signing-key \
-            --from-literal=secret_encryption_key=pbkdf2:test-secret-encryption-key \
-            --from-literal=workload_key=test-workload-key \
-            --from-literal=metrics_token=test-metrics-token
           kubectl apply -k deploy/k8s
           kubectl -n piper set image deployment/piper-server piper=piper/piper:e2e
           kubectl -n piper rollout status deployment/piper-server --timeout=120s

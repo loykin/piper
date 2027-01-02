@@ -18,7 +18,6 @@ import (
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
@@ -414,44 +413,6 @@ func buildEnvVars(env []manifest.EnvVar, extra ...[]string) []corev1.EnvVar {
 	return out
 }
 
-func k8sResources(d manifest.DriverSpec) manifest.ResourceSpec {
-	if d.K8s != nil {
-		return d.K8s.Resources
-	}
-	return manifest.ResourceSpec{}
-}
-
-func buildResourceRequirements(resources manifest.ResourceSpec) (corev1.ResourceRequirements, error) {
-	reqs := corev1.ResourceList{}
-	limits := corev1.ResourceList{}
-	if resources.CPU != "" {
-		qty, err := resource.ParseQuantity(resources.CPU)
-		if err != nil {
-			return corev1.ResourceRequirements{}, fmt.Errorf("invalid k8s cpu %q: %w", resources.CPU, err)
-		}
-		reqs[corev1.ResourceCPU] = qty
-		limits[corev1.ResourceCPU] = qty
-	}
-	if resources.Memory != "" {
-		qty, err := resource.ParseQuantity(resources.Memory)
-		if err != nil {
-			return corev1.ResourceRequirements{}, fmt.Errorf("invalid k8s memory %q: %w", resources.Memory, err)
-		}
-		reqs[corev1.ResourceMemory] = qty
-		limits[corev1.ResourceMemory] = qty
-	}
-	if resources.GPU != "" {
-		qty, err := resource.ParseQuantity(resources.GPU)
-		if err != nil {
-			return corev1.ResourceRequirements{}, fmt.Errorf("invalid k8s gpu %q: %w", resources.GPU, err)
-		}
-		name := corev1.ResourceName("nvidia.com/gpu")
-		reqs[name] = qty
-		limits[name] = qty
-	}
-	return corev1.ResourceRequirements{Requests: reqs, Limits: limits}, nil
-}
-
 // buildStepPodTemplate constructs the pod template for a pipeline step Job.
 // It starts from the server's default and step.Driver.K8s.PodTemplate, so all user-defined pod
 // fields (nodeSelector, tolerations, labels, schedulerName, etc.) are preserved,
@@ -488,12 +449,10 @@ func (l *Launcher) buildStepPodTemplate(step pipeline.Step, image string, dirs S
 	}
 	c.Command, c.Args = []string{agentBinaryDst}, agentArgs
 	c.Env = append(c.Env, buildEnvVars(step.Options.Env, extraEnv...)...)
-	if res := k8sResources(step.Driver); res != (manifest.ResourceSpec{}) {
-		resources, err := buildResourceRequirements(res)
-		if err != nil {
+	if k := step.Driver.K8s; k != nil {
+		if err := k8smanifest.SetResources(c, k.Resources); err != nil {
 			return corev1.PodTemplateSpec{}, err
 		}
-		c.Resources = resources
 	}
 	c.VolumeMounts = append(c.VolumeMounts,
 		corev1.VolumeMount{Name: "piper-tools", MountPath: "/piper-tools"},

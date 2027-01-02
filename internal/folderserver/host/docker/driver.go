@@ -41,7 +41,7 @@ func New(cfg Config, engine *hostdocker.Engine) *Driver {
 }
 
 // ValidateSpec accepts a server placed on docker with a driver.docker.image.
-func (d *Driver) ValidateSpec(spec manifest.DriverSpec) error {
+func (d *Driver) ValidateSpec(spec manifest.ServiceDriverSpec) error {
 	if err := manifest.ValidateRuntimePlacement(spec.Placement, manifest.RuntimeDocker); err != nil {
 		return err
 	}
@@ -68,13 +68,6 @@ func (d *Driver) containerCreateOptions(s hostserver.Server, req host.RunRequest
 	resources, err := dockerinfra.ResourcesFromDriverDocker(req.Driver.Docker)
 	if err != nil {
 		return none, err
-	}
-	if p := req.Driver.Process; p != nil && p.GPUs != "" && len(resources.Resources.DeviceRequests) == 0 {
-		gpuRequest, err := dockerinfra.GPUDeviceRequestFromSelector(p.GPUs)
-		if err != nil {
-			return none, err
-		}
-		resources.Resources.DeviceRequests = append(resources.Resources.DeviceRequests, gpuRequest)
 	}
 	var mounts []mount.Mount
 	if req.HostDir != "" {

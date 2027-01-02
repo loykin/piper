@@ -34,7 +34,7 @@ func openServingDockerE2E(t *testing.T) (e *hostdocker.Engine, run func(hostserv
 	return e, func(s hostserver.Server, onExit func(hostserver.Exit)) {
 		t.Helper()
 		if err := New(Config{}, e).Run(t.Context(), s, host.RunRequest{
-			Driver:  manifest.DriverSpec{Docker: &manifest.DriverDockerSpec{Image: image}},
+			Driver:  manifest.ServiceDriverSpec{Docker: &manifest.DriverDockerSpec{Image: image}},
 			Command: []string{"python", "-m", "http.server", strconv.Itoa(s.Port), "--bind", "0.0.0.0"},
 		}, onExit); err != nil {
 			t.Fatalf("run: %v", err)

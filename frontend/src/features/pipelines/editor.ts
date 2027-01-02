@@ -33,13 +33,11 @@ export interface PipelineDriverDraft {
   placementRuntime: string
   k8sImage: string
   k8sNamespace: string
-  k8sReplicas: string
   k8sImagePullPolicy: string
   dockerImage: string
   dockerCPUs: string
   dockerMemLimit: string
   dockerShmSize: string
-  processEnv: string
   processGPUs: string
 }
 
@@ -128,13 +126,11 @@ export function defaultPipelineDriver(): PipelineDriverDraft {
     placementRuntime: '',
     k8sImage: '',
     k8sNamespace: '',
-    k8sReplicas: '',
     k8sImagePullPolicy: '',
     dockerImage: '',
     dockerCPUs: '',
     dockerMemLimit: '',
     dockerShmSize: '',
-    processEnv: '',
     processGPUs: '',
   }
 }
@@ -185,13 +181,11 @@ function parseDriver(value: unknown): PipelineDefaultsDraft {
     placementRuntime: stringValue(placement.runtime),
     k8sImage: stringValue(k8s.image),
     k8sNamespace: stringValue(k8s.namespace),
-    k8sReplicas: stringValue(k8s.replicas),
     k8sImagePullPolicy: stringValue(k8s.image_pull_policy),
     dockerImage: stringValue(docker.image),
     dockerCPUs: stringValue(docker.cpus),
     dockerMemLimit: stringValue(docker.mem_limit),
     dockerShmSize: stringValue(docker.shm_size),
-    processEnv: stringValue(process.env),
     processGPUs: stringValue(process.gpus),
     cpu: stringValue(resources.cpu),
     memory: stringValue(resources.memory),
@@ -379,7 +373,6 @@ function appendDriverYaml(
   const k8s = {
     image: driver.k8sImage.trim(),
     namespace: driver.k8sNamespace.trim(),
-    replicas: driver.k8sReplicas.trim(),
     image_pull_policy: driver.k8sImagePullPolicy.trim(),
   }
   const docker = {
@@ -389,7 +382,6 @@ function appendDriverYaml(
     shm_size: driver.dockerShmSize.trim(),
   }
   const process = {
-    env: driver.processEnv.trim(),
     gpus: driver.processGPUs.trim(),
   }
   const resourceValues = {
@@ -415,7 +407,7 @@ function appendDriverYaml(
     lines.push(`${indent}  k8s:`)
     for (const [key, value] of Object.entries(k8s)) {
       if (!value) continue
-      lines.push(`${indent}    ${key}: ${key === 'replicas' && /^\d+$/.test(value) ? value : JSON.stringify(value)}`)
+      lines.push(`${indent}    ${key}: ${JSON.stringify(value)}`)
     }
     if (hasResources) {
       lines.push(`${indent}    resources:`)

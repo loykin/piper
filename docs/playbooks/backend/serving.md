@@ -161,8 +161,8 @@
   The pod starts from the user's `driver.k8s.pod_template`, as on Pipeline
   steps and notebooks, and the driver sets its own fields on top: the
   container named `serving` in the template is the service's, others are
-  sidecars, and `driver.k8s.resources` replaces that container's resources only
-  when given. `options.env` reaches it through `k8smanifest.WorkloadEnv`, shared
+  sidecars, and `driver.k8s.resources` sets that container's as
+  [manifests](manifests.md) says. `options.env` reaches it through `k8smanifest.WorkloadEnv`, shared
   with notebooks: a plain value is literal, and a credentialRef's value is an
   `env.<NAME>` key of the same Secret, which the container refers to and the
   log stream redacts. In `run.command` such a variable expands in the kubelet,

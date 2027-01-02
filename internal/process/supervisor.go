@@ -155,12 +155,7 @@ func (s *ProcessSupervisor) Start(spec ProcessSpec, onExit ExitHandler) (pid int
 	for k, v := range spec.Env {
 		env = append(env, k+"="+v)
 	}
-	if spec.GPUs != "" {
-		env = append(env,
-			"CUDA_VISIBLE_DEVICES="+spec.GPUs,
-			"ROCR_VISIBLE_DEVICES="+spec.GPUs,
-		)
-	}
+	env = append(env, GPUEnv(spec.GPUs)...)
 
 	pspec := core.Spec{
 		Name:    spec.Name,

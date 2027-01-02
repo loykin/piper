@@ -11,7 +11,7 @@ import (
 	sigsyaml "sigs.k8s.io/yaml"
 )
 
-func podTemplate(t *testing.T, text string) corev1.PodTemplateSpec {
+func podTemplate(t *testing.T, text string) PodTemplate {
 	t.Helper()
 	var s DriverK8sSpec
 	if err := yaml.Unmarshal([]byte("pod_template:\n"+text), &s); err != nil {
@@ -34,7 +34,7 @@ const defaultTemplate = `
 `
 
 func TestMergePodTemplate(t *testing.T) {
-	base := podTemplate(t, defaultTemplate)
+	base := corev1.PodTemplateSpec(podTemplate(t, defaultTemplate))
 	before := base.DeepCopy()
 	got := MergePodTemplate(base, podTemplate(t, `
   metadata: {labels: {tier: gpu}}
@@ -61,7 +61,7 @@ func TestMergePodTemplate(t *testing.T) {
       - {name: step, image: a, env: [{name: A, value: "1"}, {name: B, value: "2"}], volumeMounts: [{name: data, mountPath: /data}, {name: extra, mountPath: /extra}]}
       - {name: sidecar, image: s}
 `)
-	if !reflect.DeepEqual(got, want) {
+	if !reflect.DeepEqual(got, corev1.PodTemplateSpec(want)) {
 		g, _ := sigsyaml.Marshal(got)
 		w, _ := sigsyaml.Marshal(want)
 		t.Errorf("got\n%s\nwant\n%s", g, w)
@@ -69,7 +69,7 @@ func TestMergePodTemplate(t *testing.T) {
 	if !reflect.DeepEqual(base, *before) {
 		t.Error("the default changed")
 	}
-	if got := MergePodTemplate(base, corev1.PodTemplateSpec{}); !reflect.DeepEqual(got, base) {
+	if got := MergePodTemplate(base, PodTemplate{}); !reflect.DeepEqual(got, base) {
 		t.Errorf("nothing on top changed the default: %+v", got)
 	}
 }
@@ -77,7 +77,7 @@ func TestMergePodTemplate(t *testing.T) {
 // Written empty values drop a default, also after the step went to its
 // launcher as JSON or was stored as YAML.
 func TestEmptyValuesDropADefault(t *testing.T) {
-	base := podTemplate(t, defaultTemplate)
+	base := corev1.PodTemplateSpec(podTemplate(t, defaultTemplate))
 	for name, text := range map[string]string{
 		"empty": "\n  spec: {nodeSelector: {}, tolerations: [], affinity: {}, volumes: []}",
 		"null":  "\n  spec: {nodeSelector: null, tolerations: null, affinity: null, volumes: null}",

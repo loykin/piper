@@ -3,13 +3,15 @@ package pipeline
 import (
 	"errors"
 	"fmt"
-	"github.com/loykin/piper/internal/proto"
 	"path"
 	"slices"
 	"strings"
 	"text/template"
 
+	corev1 "k8s.io/api/core/v1"
+
 	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/proto"
 )
 
 // Pipeline is the top-level structure of a piper Pipeline YAML definition.
@@ -113,16 +115,8 @@ func (p *Pipeline) Validate() error {
 	if err := p.validateMetrics(); err != nil {
 		return err
 	}
-	if p.Spec.Defaults != nil {
-		if err := p.Spec.Defaults.Driver.K8s.RejectExposure(); err != nil {
-			return fmt.Errorf("defaults: %w", err)
-		}
-	}
 	resolved := p.ApplyDefaults()
 	for _, s := range resolved.Spec.Steps {
-		if err := s.Driver.K8s.RejectExposure(); err != nil {
-			return fmt.Errorf("step %q: %w", s.Name, err)
-		}
 		if err := s.Driver.K8s.Validate(); err != nil {
 			return fmt.Errorf("step %q: %w", s.Name, err)
 		}
@@ -219,7 +213,7 @@ type DeployTrigger struct {
 
 type Step struct {
 	Name      string               `yaml:"name"`
-	Options   manifest.SpecOptions `yaml:"options,omitempty"`
+	Options   manifest.StepOptions `yaml:"options,omitempty"`
 	Run       Run                  `yaml:"run"`
 	Driver    manifest.DriverSpec  `yaml:"driver,omitempty"`
 	Params    proto.Params         `yaml:"params,omitempty"`
@@ -321,9 +315,6 @@ func mergeK8sDriverSpec(base, override *manifest.DriverK8sSpec) *manifest.Driver
 	if out.Namespace == "" {
 		out.Namespace = base.Namespace
 	}
-	if out.Replicas == 0 {
-		out.Replicas = base.Replicas
-	}
 	if out.ImagePullPolicy == "" {
 		out.ImagePullPolicy = base.ImagePullPolicy
 	}
@@ -336,7 +327,7 @@ func mergeK8sDriverSpec(base, override *manifest.DriverK8sSpec) *manifest.Driver
 	if out.Resources.GPU == "" {
 		out.Resources.GPU = base.Resources.GPU
 	}
-	out.PodTemplate = manifest.MergePodTemplate(base.PodTemplate, out.PodTemplate)
+	out.PodTemplate = manifest.PodTemplate(manifest.MergePodTemplate(corev1.PodTemplateSpec(base.PodTemplate), out.PodTemplate))
 	return &out
 }
 

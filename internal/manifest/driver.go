@@ -15,24 +15,35 @@ import (
 	sigsyaml "sigs.k8s.io/yaml"
 )
 
-// DriverSpec describes where and how to run a pipeline step or a model
-// service. "What to run" (command, port, etc.) belongs in each domain's Run
-// block.
+// A driver block holds what only one runtime has, and that runtime's driver
+// alone reads it. A kind's own type has the fields that the kind has, so that
+// strict decoding refuses a setting that nothing would apply.
+
+// DriverSpec describes where and how to run a pipeline step or a TensorBoard.
+// "What to run" (command, port, etc.) belongs in each domain's Run block.
 type DriverSpec struct {
 	Placement PlacementSpec      `yaml:"placement,omitempty" json:"placement,omitempty"`
 	K8s       *DriverK8sSpec     `yaml:"k8s,omitempty"       json:"k8s,omitempty"`
 	Docker    *DriverDockerSpec  `yaml:"docker,omitempty"    json:"docker,omitempty"`
-	Process   *DriverProcessSpec `yaml:"process,omitempty"  json:"process,omitempty"`
+	Process   *DriverProcessSpec `yaml:"process,omitempty"   json:"process,omitempty"`
 }
 
-// NotebookDriverSpec is DriverSpec for a Notebook. It differs only in its
-// docker block, which carries the container options only the notebook
-// docker driver applies (NotebookDockerSpec).
+// ServiceDriverSpec is DriverSpec for a ModelService, which has replicas and
+// an address on K8s.
+type ServiceDriverSpec struct {
+	Placement PlacementSpec      `yaml:"placement,omitempty" json:"placement,omitempty"`
+	K8s       *ServiceK8sSpec    `yaml:"k8s,omitempty"       json:"k8s,omitempty"`
+	Docker    *DriverDockerSpec  `yaml:"docker,omitempty"    json:"docker,omitempty"`
+	Process   *DriverProcessSpec `yaml:"process,omitempty"   json:"process,omitempty"`
+}
+
+// NotebookDriverSpec is DriverSpec for a Notebook, which chooses container
+// options on docker and a Python environment on baremetal.
 type NotebookDriverSpec struct {
-	Placement PlacementSpec       `yaml:"placement,omitempty" json:"placement,omitempty"`
-	K8s       *DriverK8sSpec      `yaml:"k8s,omitempty"       json:"k8s,omitempty"`
-	Docker    *NotebookDockerSpec `yaml:"docker,omitempty"    json:"docker,omitempty"`
-	Process   *DriverProcessSpec  `yaml:"process,omitempty"  json:"process,omitempty"`
+	Placement PlacementSpec        `yaml:"placement,omitempty" json:"placement,omitempty"`
+	K8s       *DriverK8sSpec       `yaml:"k8s,omitempty"       json:"k8s,omitempty"`
+	Docker    *NotebookDockerSpec  `yaml:"docker,omitempty"    json:"docker,omitempty"`
+	Process   *NotebookProcessSpec `yaml:"process,omitempty"   json:"process,omitempty"`
 }
 
 // PlacementSpec selects the execution runtime. Each Piper installation owns
@@ -50,20 +61,23 @@ type ResourceSpec struct {
 	GPU    string `yaml:"gpu,omitempty"    json:"gpu,omitempty"`
 }
 
-// DriverK8sSpec holds Kubernetes-specific driver settings.
-// The templates use a custom UnmarshalYAML because yaml.v3 is incompatible with
-// corev1 json tags and resource.Quantity — we round-trip through sigs.k8s.io/yaml.
+// DriverK8sSpec holds the Kubernetes settings of every kind.
 type DriverK8sSpec struct {
-	Image           string                 `yaml:"image,omitempty"             json:"image,omitempty"`
-	Namespace       string                 `yaml:"namespace,omitempty"         json:"namespace,omitempty"`
-	Replicas        int                    `yaml:"replicas,omitempty"          json:"replicas,omitempty"`
-	ImagePullPolicy string                 `yaml:"image_pull_policy,omitempty" json:"image_pull_policy,omitempty"`
-	Resources       ResourceSpec           `yaml:"resources,omitempty"         json:"resources,omitempty"`
-	PodTemplate     corev1.PodTemplateSpec `yaml:"-"                           json:"pod_template,omitempty"`
-	// ServiceTemplate and IngressTemplate say how a ModelService is exposed.
-	// Nil means not written: a plain ClusterIP Service, and no Ingress.
-	ServiceTemplate *ServiceTemplate `yaml:"-" json:"service_template,omitempty"`
-	IngressTemplate *IngressTemplate `yaml:"-" json:"ingress_template,omitempty"`
+	Image           string       `yaml:"image,omitempty"             json:"image,omitempty"`
+	Namespace       string       `yaml:"namespace,omitempty"         json:"namespace,omitempty"`
+	ImagePullPolicy string       `yaml:"image_pull_policy,omitempty" json:"image_pull_policy,omitempty"`
+	Resources       ResourceSpec `yaml:"resources,omitempty"         json:"resources,omitempty"`
+	PodTemplate     PodTemplate  `yaml:"pod_template,omitempty"      json:"pod_template,omitzero"`
+}
+
+// ServiceK8sSpec is the k8s block of a ModelService.
+type ServiceK8sSpec struct {
+	DriverK8sSpec `yaml:",inline"`
+	Replicas      int `yaml:"replicas,omitempty" json:"replicas,omitempty"`
+	// ServiceTemplate and IngressTemplate say how the service is exposed. Nil
+	// means not written: a plain ClusterIP Service, and no Ingress.
+	ServiceTemplate *ServiceTemplate `yaml:"service_template,omitempty" json:"service_template,omitempty"`
+	IngressTemplate *IngressTemplate `yaml:"ingress_template,omitempty" json:"ingress_template,omitempty"`
 }
 
 // ServiceTemplate is the user's start for a service's Kubernetes Service.
@@ -89,8 +103,7 @@ func reservedSecret(name string) bool { return strings.HasPrefix(name, reservedS
 // (volumes[].secret, volumes[].projected.sources[].secret,
 // env[].valueFrom.secretKeyRef, envFrom[].secretRef, in every container and
 // init container) or mounts a hostPath volume, which reaches node files
-// outside the project (docs/design/project-isolation.md §6). It also rejects
-// what a service_template or ingress_template may not say.
+// outside the project (docs/design/project-isolation.md §6).
 func (s *DriverK8sSpec) Validate() error {
 	if s == nil {
 		return nil
@@ -124,26 +137,22 @@ func (s *DriverK8sSpec) Validate() error {
 			}
 		}
 	}
+	return nil
+}
+
+// Validate also rejects what a service_template or ingress_template may not say.
+func (s *ServiceK8sSpec) Validate() error {
+	if s == nil {
+		return nil
+	}
+	if err := s.DriverK8sSpec.Validate(); err != nil {
+		return err
+	}
 	if err := s.ServiceTemplate.validate(); err != nil {
 		return fmt.Errorf("driver.k8s.service_template: %w", err)
 	}
 	if err := s.IngressTemplate.validate(); err != nil {
 		return fmt.Errorf("driver.k8s.ingress_template: %w", err)
-	}
-	return nil
-}
-
-// RejectExposure refuses the two templates for a kind that has no Service or
-// Ingress of its own to apply them to: a pipeline step, a notebook.
-func (s *DriverK8sSpec) RejectExposure() error {
-	if s == nil {
-		return nil
-	}
-	if s.ServiceTemplate != nil {
-		return fmt.Errorf("driver.k8s.service_template is only for a ModelService")
-	}
-	if s.IngressTemplate != nil {
-		return fmt.Errorf("driver.k8s.ingress_template is only for a ModelService")
 	}
 	return nil
 }
@@ -222,55 +231,23 @@ func validateTemplateMeta(meta metav1.ObjectMeta) error {
 	return nil
 }
 
-type driverK8sAlias struct {
-	Image           string       `yaml:"image,omitempty"`
-	Namespace       string       `yaml:"namespace,omitempty"`
-	Replicas        int          `yaml:"replicas,omitempty"`
-	ImagePullPolicy string       `yaml:"image_pull_policy,omitempty"`
-	Resources       ResourceSpec `yaml:"resources,omitempty"`
-	PodTemplate     yaml.Node    `yaml:"pod_template,omitempty"`
-	ServiceTemplate yaml.Node    `yaml:"service_template,omitempty"`
-	IngressTemplate yaml.Node    `yaml:"ingress_template,omitempty"`
+// The Kubernetes types have json tags only, which yaml.v3 does not read. So a
+// template goes through sigs.k8s.io/yaml, strictly.
+
+func (t *ServiceTemplate) UnmarshalYAML(node *yaml.Node) error {
+	type plain ServiceTemplate
+	return decodeTemplate("service_template", node, (*plain)(t))
 }
 
-func (s *DriverK8sSpec) UnmarshalYAML(value *yaml.Node) error {
-	allowed := map[string]struct{}{
-		"image": {}, "namespace": {}, "replicas": {}, "image_pull_policy": {},
-		"resources": {}, "pod_template": {}, "service_template": {}, "ingress_template": {},
-	}
-	if value.Kind == yaml.MappingNode {
-		for i := 0; i+1 < len(value.Content); i += 2 {
-			key := value.Content[i].Value
-			if _, ok := allowed[key]; !ok {
-				return fmt.Errorf("field %s not found in type manifest.DriverK8sSpec", key)
-			}
-		}
-	}
-	var a driverK8sAlias
-	if err := value.Decode(&a); err != nil {
-		return err
-	}
-	s.Image = a.Image
-	s.Namespace = a.Namespace
-	s.Replicas = a.Replicas
-	s.ImagePullPolicy = a.ImagePullPolicy
-	s.Resources = a.Resources
-	if a.PodTemplate.Kind != 0 {
-		if err := decodePodTemplate(&a.PodTemplate, &s.PodTemplate); err != nil {
-			return err
-		}
-	}
-	if err := decodeTemplate("service_template", &a.ServiceTemplate, &s.ServiceTemplate); err != nil {
-		return err
-	}
-	return decodeTemplate("ingress_template", &a.IngressTemplate, &s.IngressTemplate)
+func (t *IngressTemplate) UnmarshalYAML(node *yaml.Node) error {
+	type plain IngressTemplate
+	return decodeTemplate("ingress_template", node, (*plain)(t))
 }
 
-func decodeTemplate[T any](field string, node *yaml.Node, dst **T) error {
-	*dst = nil
-	if node.Kind == 0 {
-		return nil
-	}
+func (t ServiceTemplate) MarshalYAML() (any, error) { return plainYAML(&t) }
+func (t IngressTemplate) MarshalYAML() (any, error) { return plainYAML(&t) }
+
+func decodeTemplate(field string, node *yaml.Node, dst any) error {
 	raw, err := yaml.Marshal(node)
 	if err != nil {
 		return err
@@ -281,59 +258,9 @@ func decodeTemplate[T any](field string, node *yaml.Node, dst **T) error {
 	return nil
 }
 
-// MarshalJSON keeps the pod_template's written empty values, which say to drop
-// a default. A step reaches its launcher as JSON.
-func (s DriverK8sSpec) MarshalJSON() ([]byte, error) {
-	type plain DriverK8sSpec
-	podTemplate, err := podTemplateFields(s.PodTemplate)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(struct {
-		plain
-		PodTemplate any `json:"pod_template,omitempty"`
-	}{plain(s), podTemplate})
-}
-
-func (s DriverK8sSpec) MarshalYAML() (interface{}, error) {
-	type alias struct {
-		Image           string       `yaml:"image,omitempty"`
-		Namespace       string       `yaml:"namespace,omitempty"`
-		Replicas        int          `yaml:"replicas,omitempty"`
-		ImagePullPolicy string       `yaml:"image_pull_policy,omitempty"`
-		Resources       ResourceSpec `yaml:"resources,omitempty"`
-		PodTemplate     interface{}  `yaml:"pod_template,omitempty"`
-		ServiceTemplate interface{}  `yaml:"service_template,omitempty"`
-		IngressTemplate interface{}  `yaml:"ingress_template,omitempty"`
-	}
-	a := alias{
-		Image:           s.Image,
-		Namespace:       s.Namespace,
-		Replicas:        s.Replicas,
-		ImagePullPolicy: s.ImagePullPolicy,
-		Resources:       s.Resources,
-	}
-	var err error
-	if a.PodTemplate, err = podTemplateFields(s.PodTemplate); err != nil {
-		return nil, err
-	}
-	// These two are written whenever they are set: an empty ingress_template
-	// asks for an Ingress.
-	if a.ServiceTemplate, err = plainYAML(s.ServiceTemplate); err != nil {
-		return nil, err
-	}
-	if a.IngressTemplate, err = plainYAML(s.IngressTemplate); err != nil {
-		return nil, err
-	}
-	return a, nil
-}
-
 // plainYAML turns a Kubernetes type into generic values that yaml.v3 can
 // encode without its json tags. sigs.k8s.io/yaml handles resource.Quantity etc.
 func plainYAML[T any](v *T) (any, error) {
-	if v == nil {
-		return nil, nil
-	}
 	raw, err := sigsyaml.Marshal(v)
 	if err != nil {
 		return nil, err
@@ -390,8 +317,13 @@ type DockerDevice struct {
 
 // DriverProcessSpec holds baremetal process-specific driver settings.
 type DriverProcessSpec struct {
-	// Env selects the Python environment: venv path, "conda:<name>", or empty for auto-detect.
-	Env string `yaml:"env,omitempty"  json:"env,omitempty"`
-	// GPUs sets CUDA_VISIBLE_DEVICES: "0", "0,1", "all".
+	// GPUs names the devices that the process sees: "0", "0,1", "all".
 	GPUs string `yaml:"gpus,omitempty" json:"gpus,omitempty"`
+}
+
+// NotebookProcessSpec is the process block of a Notebook.
+type NotebookProcessSpec struct {
+	DriverProcessSpec `yaml:",inline"`
+	// Env selects the Python environment: venv path, "conda:<name>", or empty for auto-detect.
+	Env string `yaml:"env,omitempty" json:"env,omitempty"`
 }

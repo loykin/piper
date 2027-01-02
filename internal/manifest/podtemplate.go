@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,6 +14,24 @@ import (
 	sigsyaml "sigs.k8s.io/yaml"
 )
 
+// PodTemplate is a pod_template as a manifest writes it. Its YAML and JSON keep
+// the written empty values, which say to drop a default. A step reaches its
+// launcher as JSON.
+type PodTemplate corev1.PodTemplateSpec
+
+// IsZero reports whether nothing is written.
+func (t PodTemplate) IsZero() bool { return reflect.ValueOf(t).IsZero() }
+
+func (t PodTemplate) MarshalYAML() (any, error) { return podTemplateFields(corev1.PodTemplateSpec(t)) }
+
+func (t PodTemplate) MarshalJSON() ([]byte, error) {
+	fields, err := podTemplateFields(corev1.PodTemplateSpec(t))
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(fields)
+}
+
 // MergePodTemplate returns base with what over says on top; neither changes.
 //
 // Labels, annotations and nodeSelector merge by key, tolerations add up, and
@@ -20,8 +39,9 @@ import (
 // field, its env by name and its mounts by path). Any other field of over
 // replaces base's whole, when it is written. An empty value is written too:
 // `nodeSelector: {}` drops base's.
-func MergePodTemplate(base, over corev1.PodTemplateSpec) corev1.PodTemplateSpec {
-	base, over = *base.DeepCopy(), *over.DeepCopy()
+func MergePodTemplate(base corev1.PodTemplateSpec, written PodTemplate) corev1.PodTemplateSpec {
+	base = *base.DeepCopy()
+	over := *(*corev1.PodTemplateSpec)(&written).DeepCopy()
 	out := over
 	out.Labels = mergeMap(base.Labels, over.Labels)
 	out.Annotations = mergeMap(base.Annotations, over.Annotations)
@@ -126,18 +146,18 @@ func ValidateDefaultPodTemplate(tpl corev1.PodTemplateSpec) error {
 	if tpl.Spec.RestartPolicy != "" {
 		return errors.New("restartPolicy is set by Piper for each kind of pod")
 	}
-	return (&DriverK8sSpec{PodTemplate: tpl}).Validate()
+	return (&DriverK8sSpec{PodTemplate: PodTemplate(tpl)}).Validate()
 }
 
-// decodePodTemplate reads a pod_template. A null of the pod's spec is an empty
-// value, so that `nodeSelector: null` drops a default like `nodeSelector: {}`.
-func decodePodTemplate(node *yaml.Node, dst *corev1.PodTemplateSpec) error {
+// UnmarshalYAML reads a null of the pod's spec as an empty value, so that
+// `nodeSelector: null` drops a default like `nodeSelector: {}`.
+func (t *PodTemplate) UnmarshalYAML(node *yaml.Node) error {
 	var fields map[string]any
 	if err := node.Decode(&fields); err != nil {
 		return err
 	}
 	if spec, ok := fields["spec"].(map[string]any); ok {
-		for name, f := range podSpecFields(dst.Spec) {
+		for name, f := range podSpecFields(t.Spec) {
 			if v, written := spec[name]; !written || v != nil {
 				continue
 			}
@@ -154,15 +174,11 @@ func decodePodTemplate(node *yaml.Node, dst *corev1.PodTemplateSpec) error {
 	if err != nil {
 		return err
 	}
-	return sigsyaml.Unmarshal(raw, dst)
+	return sigsyaml.Unmarshal(raw, (*corev1.PodTemplateSpec)(t))
 }
 
-// podTemplateFields is tpl as generic values, nil when nothing is written. It
-// keeps the empty maps and lists that the Kubernetes types leave out.
+// podTemplateFields is tpl as generic values. It keeps the empty maps and lists that the Kubernetes types leave out.
 func podTemplateFields(tpl corev1.PodTemplateSpec) (any, error) {
-	if reflect.ValueOf(tpl).IsZero() {
-		return nil, nil
-	}
 	out, err := plainYAML(&tpl)
 	if err != nil {
 		return nil, err

@@ -83,16 +83,6 @@ func DockerDeviceRequest(dev manifest.DockerDevice) (container.DeviceRequest, er
 	}, nil
 }
 
-func GPUDeviceRequestFromSelector(selector string) (container.DeviceRequest, error) {
-	if selector == "" {
-		return container.DeviceRequest{}, nil
-	}
-	if selector == "all" {
-		return DockerDeviceRequest(manifest.DockerDevice{Count: "all", Capabilities: []string{"gpu"}})
-	}
-	return DockerDeviceRequest(manifest.DockerDevice{DeviceIDs: splitCSV(selector), Capabilities: []string{"gpu"}})
-}
-
 func hasCapability(capabilities []string, target string) bool {
 	for _, capability := range capabilities {
 		if capability == target {
@@ -100,19 +90,4 @@ func hasCapability(capabilities []string, target string) bool {
 		}
 	}
 	return false
-}
-
-func splitCSV(value string) []string {
-	var out []string
-	start := 0
-	for i := 0; i <= len(value); i++ {
-		if i != len(value) && value[i] != ',' {
-			continue
-		}
-		if part := value[start:i]; part != "" {
-			out = append(out, part)
-		}
-		start = i + 1
-	}
-	return out
 }

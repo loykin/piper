@@ -125,6 +125,31 @@ func TestBaremetalDriverStartWaitTerminalCompletion(t *testing.T) {
 	}
 }
 
+// driver.process.gpus reaches the agent, whose environment the step gets.
+func TestBaremetalDriverShowsTheStepItsGPUs(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "gpus")
+	d, err := New(Config{MetaDir: t.TempDir(), PiperBin: newFakeAgent(t,
+		`printf %s "$CUDA_VISIBLE_DEVICES $ROCR_VISIBLE_DEVICES" > `+out+"\n"+fakeAgentSuccessBody)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, spec := testTask("worker-1-run-1-gpu-a1")
+	task.Step = []byte(`{"name":"step","driver":{"process":{"gpus":"0,1"}}}`)
+	spec.OutputDir = t.TempDir()
+	handle, err := d.Start(context.Background(), task, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), terminalWaitTimeout)
+	defer cancel()
+	if _, err := d.Wait(ctx, handle); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(out); err != nil || string(got) != "0,1 0,1" {
+		t.Fatalf("devices = %q, %v", got, err)
+	}
+}
+
 // TestBaremetalDriverStartWaitInfraFailureWithoutResultFile freezes the
 // terminal-completion failure branch: a nonzero exit without a result file
 // must surface as InfraFailure (onJobExit's currently-untested "failed" path).

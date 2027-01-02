@@ -207,15 +207,15 @@ func TestBuildJob_stepRuntimeOptions(t *testing.T) {
 	l := &Launcher{cfg: Config{AgentImage: "piper/agent:latest"}}
 	step := pipeline.Step{
 		Name: "train",
-		Options: manifest.SpecOptions{Env: []manifest.EnvVar{
+		Options: manifest.StepOptions{SpecOptions: manifest.SpecOptions{Env: []manifest.EnvVar{
 			{Name: "MASTER_ADDR", Value: "trainer-0"},
 			{Name: "WORLD_SIZE", Value: "4"},
-		}},
+		}}},
 		Driver: manifest.DriverSpec{
 			K8s: &manifest.DriverK8sSpec{
 				Resources: manifest.ResourceSpec{CPU: "2", Memory: "4Gi", GPU: "1"},
-				PodTemplate: func() corev1.PodTemplateSpec {
-					var tpl corev1.PodTemplateSpec
+				PodTemplate: func() manifest.PodTemplate {
+					var tpl manifest.PodTemplate
 					tpl.Spec.NodeSelector = map[string]string{"accelerator": "nvidia-a100"}
 					tpl.Spec.Tolerations = []corev1.Toleration{{
 						Key:      "nvidia.com/gpu",
@@ -262,7 +262,7 @@ func TestBuildJob_stepRuntimeOptions(t *testing.T) {
 
 func TestBuildJob_activeDeadlineSecondsFromStepTimeout(t *testing.T) {
 	l := &Launcher{cfg: Config{AgentImage: "piper/agent:latest"}}
-	step := pipeline.Step{Name: "train", Options: manifest.SpecOptions{Timeout: 300}}
+	step := pipeline.Step{Name: "train", Options: manifest.StepOptions{Timeout: 300}}
 	task := makeTask("run-1", "train", step, pipeline.Pipeline{})
 
 	job := mustBuildJob(t, l, task, "python:3.11", nil)

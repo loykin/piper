@@ -177,7 +177,7 @@ func TestManagerDeployRejectsSpecTheDriverRejects(t *testing.T) {
 	spec.Spec.Model.FromUpload = "model"
 	spec.Spec.Run = ModelServiceRun{Command: []string{"serve"}, Port: 8080}
 	spec.Spec.Driver.Placement = manifest.PlacementSpec{Runtime: "k8s"}
-	spec.Spec.Driver.K8s = &manifest.DriverK8sSpec{Image: "serving:test", Namespace: "serving"}
+	spec.Spec.Driver.K8s = &manifest.ServiceK8sSpec{DriverK8sSpec: manifest.DriverK8sSpec{Image: "serving:test", Namespace: "serving"}}
 
 	if err := m.deploy(context.Background(), "project-a", spec, ResolvedModel{}, "yaml"); err == nil {
 		t.Fatal("Deploy() accepted a manifest for another runtime")

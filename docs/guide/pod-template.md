@@ -55,11 +55,19 @@ A pod that has only a `nodeSelector` or `tolerations` needs no `containers`.
 ## What Piper sets
 
 - Piper sets the image, the command, its labels, and its own volumes and mounts.
-- `image_pull_policy` and `resources` of `driver.k8s` replace the template's when
-  they are given.
+- `image_pull_policy` of `driver.k8s` replaces the template's when it is given.
+- Each of `cpu`, `memory` and `gpu` in `driver.k8s.resources` is the container's
+  request and limit when it is given. What the template asks for besides stays.
 - `env` has the template's entries and Piper's. Of a name in both, Piper's wins.
 - A Job ends when all its containers do, so a sidecar of a step must end by itself.
   Kubernetes ends one that is an init container with `restartPolicy: Always`.
+
+## A GPU of another vendor
+
+`driver.k8s.resources.gpu` asks for `nvidia.com/gpu`. Any other device has the name
+that the plugin in the cluster gives it, such as `amd.com/gpu`. Ask for it in the
+template, under `resources.limits` of Piper's container. `driver.k8s.resources` can
+still say the CPU and memory.
 
 ## Defaults
 

@@ -29,7 +29,7 @@ func e2eServer(port int) hostserver.Server {
 func runE2E(t *testing.T, e *hostprocess.Engine, s hostserver.Server, envRoot, workDir string) <-chan hostserver.Exit {
 	t.Helper()
 	var spec notebook.Notebook
-	spec.Spec.Driver.Process = &manifest.DriverProcessSpec{Env: envRoot}
+	spec.Spec.Driver.Process = &manifest.NotebookProcessSpec{Env: envRoot}
 	exited := make(chan hostserver.Exit, 1)
 	if err := New(e).Run(t.Context(), s, notebookdriver.RunRequest{
 		Spec: spec, WorkDir: workDir, BaseURL: strings.TrimSuffix(s.ReadyPath, "api"),

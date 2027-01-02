@@ -88,7 +88,7 @@ func indent(s string) string {
 	return strings.ReplaceAll(s, "\n", "\n  ")
 }
 
-func TestDriverK8sSpecRefusesInExposureTemplates(t *testing.T) {
+func TestServiceK8sSpecRefusesInExposureTemplates(t *testing.T) {
 	cases := map[string]struct {
 		template string
 		wantErr  string // empty: accepted
@@ -114,7 +114,7 @@ func TestDriverK8sSpecRefusesInExposureTemplates(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			var spec DriverK8sSpec
+			var spec ServiceK8sSpec
 			err := yaml.Unmarshal([]byte("image: alpine\n"+tc.template), &spec)
 			if err == nil {
 				err = spec.Validate()
@@ -132,14 +132,14 @@ func TestDriverK8sSpecRefusesInExposureTemplates(t *testing.T) {
 	}
 }
 
-func TestDriverK8sSpecExposureTemplatesRoundTrip(t *testing.T) {
+func TestServiceK8sSpecExposureTemplatesRoundTrip(t *testing.T) {
 	for _, text := range []string{
 		"image: alpine",
 		"service_template: {metadata: {annotations: {a: b}}, spec: {type: LoadBalancer, ports: [{port: 80, name: http}]}}",
 		"ingress_template: {spec: {tls: [{secretName: s}], rules: [{host: a.b, http: {paths: [{path: /, pathType: Prefix}]}}]}}",
 		"ingress_template: {}",
 	} {
-		var first, second DriverK8sSpec
+		var first, second ServiceK8sSpec
 		if err := yaml.Unmarshal([]byte(text), &first); err != nil {
 			t.Fatal(err)
 		}

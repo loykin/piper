@@ -110,7 +110,7 @@ func (d *Driver) ValidateSpec(spec notebook.Notebook) error {
 	if err := manifest.ValidateRuntimePlacement(spec.Spec.Driver.Placement, manifest.RuntimeK8s); err != nil {
 		return err
 	}
-	if spec.Spec.Driver.K8s == nil || resolveImage(spec.Spec.Driver.K8s.Image, spec.Spec.Driver.K8s.PodTemplate) == "" {
+	if spec.Spec.Driver.K8s == nil || resolveImage(spec.Spec.Driver.K8s.Image, corev1.PodTemplateSpec(spec.Spec.Driver.K8s.PodTemplate)) == "" {
 		return fmt.Errorf("driver.k8s.image (or a notebook container image in driver.k8s.pod_template) is required")
 	}
 	_, err := d.namespace(spec)
@@ -258,8 +258,13 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 
 	c := k8smanifest.NamedContainer(&podTemplate, "notebook")
 	c.Image = image
-	if k := spec.Spec.Driver.K8s; k != nil && k.ImagePullPolicy != "" {
-		c.ImagePullPolicy = corev1.PullPolicy(k.ImagePullPolicy)
+	if k := spec.Spec.Driver.K8s; k != nil {
+		if k.ImagePullPolicy != "" {
+			c.ImagePullPolicy = corev1.PullPolicy(k.ImagePullPolicy)
+		}
+		if err := k8smanifest.SetResources(c, k.Resources); err != nil {
+			return nil, err
+		}
 	}
 	env, secretData, err := k8smanifest.WorkloadEnv(ctx, d.cfg.EnvResolver, projectID, spec.Spec.Options.Env, envSecretName(projectID, name))
 	if err != nil {
@@ -270,17 +275,6 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 		if err := k8smanifest.UpsertSecret(ctx, d.cfg.Client, ns, envSecretName(projectID, name), labels, secretData); err != nil {
 			return nil, fmt.Errorf("k8sdriver: %w", err)
 		}
-	}
-	var res manifest.ResourceSpec
-	if spec.Spec.Driver.K8s != nil {
-		res = spec.Spec.Driver.K8s.Resources
-	}
-	resReqs, err := notebookResourceRequirements(res)
-	if err != nil {
-		return nil, err
-	}
-	if res != (manifest.ResourceSpec{}) {
-		c.Resources = resReqs
 	}
 	prepare := spec.Spec.Prepare.Commands()
 	baseCommand := notebook.JupyterStartArgs(baseURL, token, notebook.ContainerWorkDir, 8888)
@@ -590,37 +584,6 @@ func hasMountName(mounts []corev1.VolumeMount, name string) bool {
 
 func hasVolumeName(volumes []corev1.Volume, name string) bool {
 	return volumeIndex(volumes, name) >= 0
-}
-
-func notebookResourceRequirements(res manifest.ResourceSpec) (corev1.ResourceRequirements, error) {
-	resReqs := corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{},
-		Limits:   corev1.ResourceList{},
-	}
-	if res.CPU != "" {
-		q, err := resource.ParseQuantity(res.CPU)
-		if err != nil {
-			return corev1.ResourceRequirements{}, fmt.Errorf("invalid k8s cpu %q: %w", res.CPU, err)
-		}
-		resReqs.Requests[corev1.ResourceCPU] = q
-		resReqs.Limits[corev1.ResourceCPU] = q
-	}
-	if res.Memory != "" {
-		q, err := resource.ParseQuantity(res.Memory)
-		if err != nil {
-			return corev1.ResourceRequirements{}, fmt.Errorf("invalid k8s memory %q: %w", res.Memory, err)
-		}
-		resReqs.Requests[corev1.ResourceMemory] = q
-		resReqs.Limits[corev1.ResourceMemory] = q
-	}
-	if res.GPU != "" {
-		q, err := resource.ParseQuantity(res.GPU)
-		if err != nil {
-			return corev1.ResourceRequirements{}, fmt.Errorf("invalid k8s gpu %q: %w", res.GPU, err)
-		}
-		resReqs.Limits["nvidia.com/gpu"] = q
-	}
-	return resReqs, nil
 }
 
 var _ notebook.Driver = (*Driver)(nil)

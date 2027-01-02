@@ -27,7 +27,7 @@ type fakeBackend struct {
 	runErr      error
 }
 
-func (b *fakeBackend) ValidateSpec(manifest.DriverSpec) error { return b.validateErr }
+func (b *fakeBackend) ValidateSpec(manifest.ServiceDriverSpec) error { return b.validateErr }
 
 func (b *fakeBackend) FolderPath(hostDir, mountPath string) string {
 	if b.mounts {

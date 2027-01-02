@@ -20,7 +20,7 @@ func New(engine *hostprocess.Engine) *Driver { return &Driver{engine: engine} }
 
 // ValidateSpec accepts a server placed on baremetal: a host process needs
 // nothing from the manifest's driver blocks.
-func (d *Driver) ValidateSpec(spec manifest.DriverSpec) error {
+func (d *Driver) ValidateSpec(spec manifest.ServiceDriverSpec) error {
 	return manifest.ValidateRuntimePlacement(spec.Placement, manifest.RuntimeBaremetal)
 }
 

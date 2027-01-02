@@ -3,8 +3,6 @@ package pipeline
 import (
 	"testing"
 
-	corev1 "k8s.io/api/core/v1"
-
 	"github.com/loykin/piper/internal/manifest"
 )
 
@@ -42,7 +40,7 @@ func TestApplyDefaultsMergesRuntimeImageWithStepOptions(t *testing.T) {
 // A step's own pod_template goes on top of the default's
 // (manifest.MergePodTemplate).
 func TestApplyDefaultsMergesAStepsPodTemplate(t *testing.T) {
-	template := func(gpu string) (tpl corev1.PodTemplateSpec) {
+	template := func(gpu string) (tpl manifest.PodTemplate) {
 		tpl.Spec.NodeSelector = map[string]string{"gpu": gpu, gpu: "yes"}
 		return tpl
 	}

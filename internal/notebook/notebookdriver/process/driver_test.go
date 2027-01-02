@@ -125,7 +125,7 @@ func TestEnv(t *testing.T) {
 	if got := d.Env(spec, "/work"); got != "/work/.venv" {
 		t.Fatalf("env = %q", got)
 	}
-	spec.Spec.Driver.Process = &manifest.DriverProcessSpec{Env: "conda:ml"}
+	spec.Spec.Driver.Process = &manifest.NotebookProcessSpec{Env: "conda:ml"}
 	if got := d.Env(spec, "/work"); got != "conda:ml" {
 		t.Fatalf("env = %q", got)
 	}

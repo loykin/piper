@@ -16,8 +16,10 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	"github.com/loykin/piper/internal/pipeline/worker/agent"
+	"github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/processlog"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/workloadlog"
@@ -108,6 +110,16 @@ func New(cfg Config) (*Driver, error) {
 // Start launches piper agent exec as a direct child process.
 // The process name in provisr is exactly runtimeKey, so exitSink can match it.
 func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.ExecSpec) (pipelinedriver.Handle, error) {
+	var step pipeline.Step
+	if len(task.Step) > 0 {
+		if err := json.Unmarshal(task.Step, &step); err != nil {
+			return pipelinedriver.Handle{}, fmt.Errorf("parse step: %w", err)
+		}
+	}
+	var env []string
+	if p := step.Driver.Process; p != nil {
+		env = process.GPUEnv(p.GPUs)
+	}
 	pidFile := d.pidPath(spec.RuntimeKey)
 
 	// Baremetal uses host-side paths directly.
@@ -159,6 +171,7 @@ func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.
 	if regErr := d.manager.Register(core.Spec{
 		Name:        spec.RuntimeKey, // exact name = runtimeKey, exitSink matches this
 		Args:        args,
+		Env:         env, // the agent and the step that it starts
 		AutoRestart: false,
 		PIDFile:     pidFile,
 		// Without it the process writes to a pipe held by this server and

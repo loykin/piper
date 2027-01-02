@@ -22,7 +22,6 @@ type ExecConfig struct {
 	OutputDir   string
 	RunID       string
 	StepName    string
-	GPUs        string // CUDA_VISIBLE_DEVICES value, e.g. "0,1" (bare-metal only)
 	Params      proto.Params
 	SourceCfg   srcfetch.Config
 	Stdout      io.Writer         // if nil, defaults to os.Stdout
@@ -66,9 +65,6 @@ func (c ExecConfig) Env() []string {
 	}
 	if v := c.Vars.DataIntervalEnd; v != nil {
 		env = append(env, "PIPER_DATA_INTERVAL_END="+v.UTC().Format(time.RFC3339))
-	}
-	if c.GPUs != "" {
-		env = append(env, "CUDA_VISIBLE_DEVICES="+c.GPUs)
 	}
 	return env
 }

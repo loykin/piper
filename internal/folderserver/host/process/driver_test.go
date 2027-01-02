@@ -15,10 +15,10 @@ import (
 // folder itself.
 func TestValidateSpecAndFolderPath(t *testing.T) {
 	d := New(nil)
-	if err := d.ValidateSpec(manifest.DriverSpec{}); err != nil {
+	if err := d.ValidateSpec(manifest.ServiceDriverSpec{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.ValidateSpec(manifest.DriverSpec{Placement: manifest.PlacementSpec{Runtime: "docker"}}); err == nil {
+	if err := d.ValidateSpec(manifest.ServiceDriverSpec{Placement: manifest.PlacementSpec{Runtime: "docker"}}); err == nil {
 		t.Fatal("docker placement accepted")
 	}
 	if got := d.FolderPath("/host/model", "/piper/model"); got != "/host/model" {
@@ -31,7 +31,7 @@ func TestRun(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out")
 	exited := make(chan hostserver.Exit, 1)
 	if err := New(hostprocess.New(t.TempDir())).Run(t.Context(), hostserver.Server{ProjectID: "p", Name: "s", Port: 18080}, host.RunRequest{
-		Driver:  manifest.DriverSpec{Process: &manifest.DriverProcessSpec{GPUs: "1"}},
+		Driver:  manifest.ServiceDriverSpec{Process: &manifest.DriverProcessSpec{GPUs: "1"}},
 		Command: []string{"sh", "-c", `printf %s "$MODEL:$CUDA_VISIBLE_DEVICES" > ` + out},
 		Env:     map[string]string{"MODEL": "iris"},
 	}, func(e hostserver.Exit) { exited <- e }); err != nil {

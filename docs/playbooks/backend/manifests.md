@@ -18,11 +18,17 @@
   envelope-less records.
 - `internal/manifest.DriverSpec` (placement + per-runtime `k8s`/`docker`/
   `process` sub-specs) and `ResourceSpec` (cpu/memory/gpu) back
-  `spec.driver` on Pipeline steps, Pipeline `spec.defaults`,
-  ModelService and TensorBoard. Notebook uses `manifest.NotebookDriverSpec`, which is the
-  same except for its docker block. `PlacementSpec` contains only
-  `runtime`.
-- A field exists in a kind's schema only if that kind's drivers apply it.
+  `spec.driver` on Pipeline steps, Pipeline `spec.defaults` and TensorBoard.
+  ModelService uses `manifest.ServiceDriverSpec` and Notebook
+  `manifest.NotebookDriverSpec`: the same, with what only that kind has.
+  `PlacementSpec` contains only `runtime`.
+- **A setting acts where it is written.** A runtime's block is read by that
+  runtime's driver alone. A definition may hold the block of another runtime, and
+  nothing there reads it.
+- A field exists in a kind's schema only if that kind's drivers apply it
+  (`TestEachKindHasItsOwnFields`). `ServiceK8sSpec` adds `replicas`,
+  `service_template` and `ingress_template`, `NotebookProcessSpec` adds `env` (the
+  Python environment), and a step's `StepOptions` adds `timeout`.
   `DriverDockerSpec` (`image`, `cpus`, `mem_limit`, `shm_size`, `deploy`)
   is what every docker driver applies. `NotebookDockerSpec` adds the
   container options only the notebook docker driver applies: `volumes`
@@ -72,7 +78,7 @@
 - All user-submitted kinds use `manifest.DecodeStrict`: unknown fields and
   multiple YAML documents are rejected. One
   exception: `driver.k8s.pod_template` is re-decoded with the non-strict
-  `sigs.k8s.io/yaml` (`internal/manifest/driver.go`), so unknown keys inside a
+  `sigs.k8s.io/yaml` (`internal/manifest/podtemplate.go`), so unknown keys inside a
   pod template are not rejected by Piper.
 - `manifest.DriverK8sSpec.Validate` (called by `Pipeline.Validate` for each
   resolved step, by `Notebook.Validate`, `ModelService.Validate` and `tensorboard.Parse`) rejects a `pod_template` that
@@ -86,26 +92,25 @@
   `runtime.pod_template`, `spec.defaults` of a pipeline, and the workload's own.
   The server's is merged by the driver when it makes the pod, never into a stored
   definition, so changing it reaches the next pod and nothing else. A written
-  empty value drops a default; `DriverK8sSpec` keeps it in YAML and JSON
-  (`podTemplateFields`), because a step reaches its launcher as JSON. The server's
+  empty value drops a default; `manifest.PodTemplate` keeps it in YAML and JSON, because a step reaches its launcher as JSON. The server's
   has no containers (`ValidateDefaultPodTemplate`), and the pod that reads a
   notebook volume does not use it: it must run where the volume is.
 - In the merged template, the container of the
   workload's name (`step`, `notebook`, `serving`, `tensorboard`; `k8smanifest.NamedContainer`) is
-  the workload's, others are sidecars, and `resources` and `image_pull_policy` of
-  `driver.k8s` replace that container's only when given.
+  the workload's, others are sidecars, and `image_pull_policy` of `driver.k8s`
+  replaces that container's only when given. Each of `driver.k8s.resources` that is
+  given becomes that container's request and limit (`k8smanifest.SetResources`, the
+  only place for it; `gpu` is `nvidia.com/gpu`), and what the template says of other
+  resources stays. So another vendor's GPU needs the template alone.
 - `driver.k8s.service_template` and `driver.k8s.ingress_template` are the user's
   start for a ModelService's Service and Ingress: `metadata` and `spec` of the
   Kubernetes types, decoded strictly. A field Piper sets is an error, never
-  replaced in silence. `DriverK8sSpec.Validate` refuses any `metadata` but
+  replaced in silence. `ServiceK8sSpec.Validate` refuses any `metadata` but
   labels and annotations, a Service's `selector` and `targetPort`, and an
   Ingress's backends. It also refuses a Service of type `ExternalName` or with
   `externalIPs`, and a `tls.secretName` that starts with `piper-`. The labels
   and annotations Piper sets are the k8s serving driver's to refuse
   (`ValidateSpec`). What else a template says is for the cluster to judge.
-  Steps, notebooks and TensorBoards share the type but have no such exposure, so
-  `Pipeline.Validate` (defaults included), `Notebook.Validate` and `tensorboard.Parse`
-  call `RejectExposure`.
 - `internal/manifest/k8s` is a **separate, unrelated** helper package for the
   real Kubernetes objects Piper creates: label/annotation constants
   (`LabelManagedBy`, `LabelWorkloadID`, `AnnotationRunID`, etc.), selector

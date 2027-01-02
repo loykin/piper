@@ -400,7 +400,7 @@ func timeoutStepPipeline(name string, timeoutSeconds int) *pipeline.Pipeline {
 			{
 				Name:    "step",
 				Run:     pipeline.Run{Command: []string{"sleep", "60"}},
-				Options: manifest.SpecOptions{Timeout: timeoutSeconds},
+				Options: manifest.StepOptions{Timeout: timeoutSeconds},
 			},
 		}},
 	}

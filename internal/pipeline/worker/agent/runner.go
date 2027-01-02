@@ -236,7 +236,6 @@ func (r *Runner) execute(
 		Stderr:      stderrW,
 		Vars:        task.Vars,
 		ResolvedEnv: append([]string(nil), task.Env...),
-		GPUs:        stepGPUs(step),
 		SourceCfg: srcfetch.Config{
 			GitToken: r.cfg.GitToken,
 			GitUser:  r.cfg.GitUser,
@@ -398,16 +397,4 @@ func (r *Runner) uploadOutputs(ctx context.Context, task *proto.Task, stepName, 
 		slog.Info("artifact uploaded", "name", art.Name, "prefix", prefix)
 	}
 	return nil
-}
-
-// ─── Utilities ────────────────────────────────────────────────────────────────
-
-// stepGPUs returns the CUDA_VISIBLE_DEVICES value for a step.
-// For baremetal/docker steps, driver.process.gpus holds explicit device IDs (e.g. "0,1").
-// driver.resources.gpu is a quantity hint for schedulers (K8s resource requests), not a device selector.
-func stepGPUs(step *pipeline.Step) string {
-	if step.Driver.Process != nil && step.Driver.Process.GPUs != "" {
-		return step.Driver.Process.GPUs
-	}
-	return ""
 }

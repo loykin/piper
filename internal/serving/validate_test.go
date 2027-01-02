@@ -25,7 +25,7 @@ func TestModelServiceValidateRejectsReservedNames(t *testing.T) {
 }
 
 func TestModelServiceValidateChecksThePodTemplate(t *testing.T) {
-	k8s := &manifest.DriverK8sSpec{}
+	k8s := &manifest.ServiceK8sSpec{DriverK8sSpec: manifest.DriverK8sSpec{}}
 	k8s.PodTemplate.Spec.Volumes = []corev1.Volume{{Name: "host", VolumeSource: corev1.VolumeSource{
 		HostPath: &corev1.HostPathVolumeSource{Path: "/"},
 	}}}
@@ -34,7 +34,7 @@ func TestModelServiceValidateChecksThePodTemplate(t *testing.T) {
 		Spec: ModelServiceSpec{
 			Model:  ModelRef{FromUpload: "model"},
 			Run:    ModelServiceRun{Command: []string{"serve"}, Port: 8080},
-			Driver: manifest.DriverSpec{K8s: k8s},
+			Driver: manifest.ServiceDriverSpec{K8s: k8s},
 		},
 	}).Validate()
 	if err == nil || !strings.Contains(err.Error(), "hostPath") {

@@ -52,10 +52,10 @@ func (s ModelService) Validate() error {
 }
 
 type ModelServiceSpec struct {
-	Options manifest.SpecOptions `yaml:"options,omitempty"`
-	Model   ModelRef             `yaml:"model"`
-	Run     ModelServiceRun      `yaml:"run"`
-	Driver  manifest.DriverSpec  `yaml:"driver"`
+	Options manifest.SpecOptions       `yaml:"options,omitempty"`
+	Model   ModelRef                   `yaml:"model"`
+	Run     ModelServiceRun            `yaml:"run"`
+	Driver  manifest.ServiceDriverSpec `yaml:"driver"`
 }
 
 // ModelServiceRun describes the serving process itself ("what to run").

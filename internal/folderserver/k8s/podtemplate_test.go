@@ -9,6 +9,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -130,5 +131,45 @@ func TestDeployStartsFromTheServersDefault(t *testing.T) {
 		if got := dep.Spec.Template.Spec.NodeSelector; got["pool"] != "piper" || got["zone"] != name {
 			t.Errorf("%s: nodeSelector = %v", spec.Name, got)
 		}
+	}
+}
+
+// A GPU asked for in resources reaches the pod, and resources change nothing
+// that the template asks for under another name.
+func TestDeploySetsTheWrittenResources(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	d, _ := newTestDriver(t, client, time.Second)
+	gpu, amd := testSpec("proj", "gpu"), testSpec("proj", "amd")
+	gpu.Driver.K8s.Resources = manifest.ResourceSpec{GPU: "1"}
+	amd.Driver.K8s.Resources = manifest.ResourceSpec{CPU: "4"}
+	amd.Driver.K8s.PodTemplate.Spec.Containers = []corev1.Container{{Name: "serving", Resources: corev1.ResourceRequirements{
+		Limits: corev1.ResourceList{"amd.com/gpu": resource.MustParse("1")},
+	}}}
+	for want, spec := range map[string]folderserver.Spec{"nvidia.com/gpu=1": gpu, "amd.com/gpu=1 cpu=4": amd} {
+		if _, err := d.Deploy(context.Background(), spec); err != nil {
+			t.Fatal(err)
+		}
+		dep, err := client.AppsV1().Deployments("svc-ns").Get(context.Background(), "proj--"+spec.Name, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for name, q := range dep.Spec.Template.Spec.Containers[0].Resources.Limits {
+			got = append(got, string(name)+"="+q.String())
+		}
+		slices.Sort(got)
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s: limits = %v, want %s", spec.Name, got, want)
+		}
+	}
+
+	// One that is no quantity is refused before anything is made.
+	wrong := testSpec("proj", "wrong")
+	wrong.Driver.K8s.Resources = manifest.ResourceSpec{GPU: "one"}
+	if _, err := d.Deploy(context.Background(), wrong); err == nil || !strings.Contains(err.Error(), "resources.gpu") {
+		t.Errorf("err = %v, want it to name the field", err)
+	}
+	if _, err := client.CoreV1().Secrets("svc-ns").Get(context.Background(), d.accessSecretName("proj", "wrong"), metav1.GetOptions{}); !k8serrors.IsNotFound(err) {
+		t.Errorf("access Secret of a refused service: err = %v, want NotFound", err)
 	}
 }

@@ -68,7 +68,7 @@ type Spec struct {
 	HealthPath string // empty: "/"
 
 	Options manifest.SpecOptions
-	Driver  manifest.DriverSpec
+	Driver  manifest.ServiceDriverSpec
 }
 
 // Argv is what the workload runs: the command, or a shell that runs prepare first and
@@ -111,15 +111,15 @@ type Server struct {
 // Blocks reads spec.options and spec.driver, which every manifest has, of the stored
 // YAML. It does not validate: a rule that is newer than the server must not keep it
 // from being stopped, or hide its log.
-func (s Server) Blocks() (manifest.SpecOptions, manifest.DriverSpec, error) {
+func (s Server) Blocks() (manifest.SpecOptions, manifest.ServiceDriverSpec, error) {
 	var stored struct {
 		Spec struct {
-			Options manifest.SpecOptions `yaml:"options"`
-			Driver  manifest.DriverSpec  `yaml:"driver"`
+			Options manifest.SpecOptions       `yaml:"options"`
+			Driver  manifest.ServiceDriverSpec `yaml:"driver"`
 		} `yaml:"spec"`
 	}
 	if err := yaml.Unmarshal([]byte(s.YAML), &stored); err != nil {
-		return manifest.SpecOptions{}, manifest.DriverSpec{}, fmt.Errorf("read the stored YAML: %w", err)
+		return manifest.SpecOptions{}, manifest.ServiceDriverSpec{}, fmt.Errorf("read the stored YAML: %w", err)
 	}
 	return stored.Spec.Options, stored.Spec.Driver, nil
 }

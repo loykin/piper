@@ -25,7 +25,6 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
@@ -186,20 +185,12 @@ func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec) (folderserv
 	resourceName, labels := meta.Name, meta.Labels
 	accessSecret := d.accessSecretName(projectID, name)
 
-	resReqs, err := resourceRequirements(spec.Driver.K8s.Resources)
-	if err != nil {
-		return none, err
-	}
-
 	env, secretData, err := k8smanifest.WorkloadEnv(ctx, d.cfg.EnvResolver, projectID, spec.Options.Env, accessSecret)
 	if err != nil {
 		return none, fmt.Errorf("env resolution: %w", err)
 	}
 	if secretData[accessFileKey], err = json.Marshal(fetch.Access); err != nil {
 		return none, fmt.Errorf("k8sdriver: marshal access: %w", err)
-	}
-	if err := k8smanifest.UpsertSecret(ctx, d.cfg.Client, ns, accessSecret, labels, secretData); err != nil {
-		return none, fmt.Errorf("k8sdriver: %w", err)
 	}
 
 	// The server's default with the user's pod_template on top is the start;
@@ -223,8 +214,8 @@ func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec) (folderserv
 	c.Env = append(append(piperEnv, c.Env...), env...)
 	command := spec.Argv(argEnv(c.Env))
 	c.Command, c.Args = []string{command[0]}, command[1:]
-	if spec.Driver.K8s.Resources != (manifest.ResourceSpec{}) {
-		c.Resources = resReqs
+	if err := k8smanifest.SetResources(c, spec.Driver.K8s.Resources); err != nil {
+		return none, err
 	}
 	c.Ports = []corev1.ContainerPort{{ContainerPort: int32(spec.Port)}}
 	c.StartupProbe = startupProbe(spec)
@@ -264,6 +255,9 @@ func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec) (folderserv
 			Selector: &metav1.LabelSelector{MatchLabels: labels},
 			Template: podTemplate,
 		},
+	}
+	if err := k8smanifest.UpsertSecret(ctx, d.cfg.Client, ns, accessSecret, labels, secretData); err != nil {
+		return none, fmt.Errorf("k8sdriver: %w", err)
 	}
 
 	// The Deployment is last: Observe reports a server by its Deployment, and
@@ -476,37 +470,6 @@ func workloadKey(projectID, name string) string { return projectID + ":" + name 
 
 func (d *Driver) objectName(projectID, name string) string {
 	return k8smanifest.SafeName(d.cfg.ObjectName(projectID, name))
-}
-
-func resourceRequirements(res manifest.ResourceSpec) (corev1.ResourceRequirements, error) {
-	resReqs := corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{},
-		Limits:   corev1.ResourceList{},
-	}
-	if res.CPU != "" {
-		q, err := resource.ParseQuantity(res.CPU)
-		if err != nil {
-			return corev1.ResourceRequirements{}, fmt.Errorf("invalid k8s cpu %q: %w", res.CPU, err)
-		}
-		resReqs.Requests[corev1.ResourceCPU] = q
-		resReqs.Limits[corev1.ResourceCPU] = q
-	}
-	if res.Memory != "" {
-		q, err := resource.ParseQuantity(res.Memory)
-		if err != nil {
-			return corev1.ResourceRequirements{}, fmt.Errorf("invalid k8s memory %q: %w", res.Memory, err)
-		}
-		resReqs.Requests[corev1.ResourceMemory] = q
-		resReqs.Limits[corev1.ResourceMemory] = q
-	}
-	if res.GPU != "" {
-		q, err := resource.ParseQuantity(res.GPU)
-		if err != nil {
-			return corev1.ResourceRequirements{}, fmt.Errorf("invalid k8s gpu %q: %w", res.GPU, err)
-		}
-		resReqs.Limits["nvidia.com/gpu"] = q
-	}
-	return resReqs, nil
 }
 
 var _ folderserver.Driver = (*Driver)(nil)

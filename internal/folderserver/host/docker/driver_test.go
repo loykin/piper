@@ -49,7 +49,7 @@ func TestContainerIsPublishedOnLoopback(t *testing.T) {
 
 func TestDeployAppliesDockerResourcesAndGPUs(t *testing.T) {
 	created := options(t, host.RunRequest{
-		Driver: manifest.DriverSpec{Docker: &manifest.DriverDockerSpec{
+		Driver: manifest.ServiceDriverSpec{Docker: &manifest.DriverDockerSpec{
 			CPUs:     "1.5",
 			MemLimit: "512m",
 			Deploy: &manifest.DockerDeploySpec{Resources: manifest.DockerDeployResources{
@@ -75,12 +75,14 @@ func TestDeployAppliesDockerResourcesAndGPUs(t *testing.T) {
 	}
 }
 
-func TestDeployAppliesProcessGPUSelectorWhenDockerHasNoDeviceRequests(t *testing.T) {
+// The process block is another runtime's: a definition may hold it, and only
+// that runtime reads it.
+func TestTheProcessBlockIsNotForDocker(t *testing.T) {
 	created := options(t, host.RunRequest{
-		Driver: manifest.DriverSpec{Process: &manifest.DriverProcessSpec{GPUs: "all"}},
+		Driver: manifest.ServiceDriverSpec{Process: &manifest.DriverProcessSpec{GPUs: "all"}},
 	})
-	if len(created.HostConfig.Resources.DeviceRequests) != 1 || created.HostConfig.Resources.DeviceRequests[0].Count != -1 {
-		t.Fatalf("DeviceRequests = %#v", created.HostConfig.Resources.DeviceRequests)
+	if got := created.HostConfig.Resources.DeviceRequests; len(got) != 0 {
+		t.Fatalf("DeviceRequests = %#v", got)
 	}
 }
 
@@ -104,14 +106,14 @@ func TestDeployMountsModelDirectoryReadOnly(t *testing.T) {
 // the model at the read-only container mount.
 func TestValidateSpecAndFolderPath(t *testing.T) {
 	d := New(Config{}, nil)
-	if err := d.ValidateSpec(manifest.DriverSpec{}); err == nil {
+	if err := d.ValidateSpec(manifest.ServiceDriverSpec{}); err == nil {
 		t.Fatal("spec without an image accepted")
 	}
 	image := &manifest.DriverDockerSpec{Image: "server:test"}
-	if err := d.ValidateSpec(manifest.DriverSpec{Docker: image}); err != nil {
+	if err := d.ValidateSpec(manifest.ServiceDriverSpec{Docker: image}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.ValidateSpec(manifest.DriverSpec{Placement: manifest.PlacementSpec{Runtime: "k8s"}, Docker: image}); err == nil {
+	if err := d.ValidateSpec(manifest.ServiceDriverSpec{Placement: manifest.PlacementSpec{Runtime: "k8s"}, Docker: image}); err == nil {
 		t.Fatal("k8s placement accepted")
 	}
 	if got := d.FolderPath("/host/model", mountPath); got != mountPath {

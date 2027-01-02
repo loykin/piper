@@ -125,3 +125,12 @@ func ExpandVars(s string, envMap map[string]string) string {
 func isIdentChar(c byte) bool {
 	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 }
+
+// GPUEnv returns the environment that shows a process only the devices of
+// driver.process.gpus, nil when it is empty.
+func GPUEnv(gpus string) []string {
+	if gpus == "" {
+		return nil
+	}
+	return []string{"CUDA_VISIBLE_DEVICES=" + gpus, "ROCR_VISIBLE_DEVICES=" + gpus}
+}

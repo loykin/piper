@@ -27,7 +27,7 @@
   | `PIPER_RUN_ID` | always | same |
   | `PIPER_STEP_NAME` | always | same |
   | `PIPER_SCHEDULED_AT`, `PIPER_RUN_STARTED_AT`, `PIPER_DATA_INTERVAL_END` | when the run carries that value (RFC 3339, UTC) | same |
-  | `CUDA_VISIBLE_DEVICES` | when GPUs are assigned | same |
+  | `CUDA_VISIBLE_DEVICES`, `ROCR_VISIBLE_DEVICES` | on baremetal with `driver.process.gpus` | `baremetaldriver.Driver.Start`, in the agent's environment (`process.GPUEnv`, as for every process) |
   | `PIPER_PARAMS_FILE` | always; YAML file of the run's params, types preserved | `CommandExecutor` (`internal/pipeline/executor/command.go`) |
   | `PIPER_PARAM_<name>` | one per param, name as given; a string as is, anything else as JSON (`proto.ParamText`, which the MLflow export uses too) | same |
   | `PIPER_SCRIPT_PATH` | only when the step has `run.path` or a fetched source | same |

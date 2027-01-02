@@ -39,23 +39,6 @@ func TestResourcesFromDriverDocker(t *testing.T) {
 	}
 }
 
-func TestGPUDeviceRequestFromSelector(t *testing.T) {
-	all, err := GPUDeviceRequestFromSelector("all")
-	if err != nil {
-		t.Fatalf("all selector: %v", err)
-	}
-	if all.Count != -1 {
-		t.Fatalf("all Count = %d", all.Count)
-	}
-	selected, err := GPUDeviceRequestFromSelector("0,1")
-	if err != nil {
-		t.Fatalf("selected selector: %v", err)
-	}
-	if got := selected.DeviceIDs; len(got) != 2 || got[0] != "0" || got[1] != "1" {
-		t.Fatalf("DeviceIDs = %#v", got)
-	}
-}
-
 func TestResourcesFromDriverDockerAllowsZeroValues(t *testing.T) {
 	spec, err := ResourcesFromDriverDocker(&manifest.DriverDockerSpec{
 		CPUs: "0",

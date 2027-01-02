@@ -64,7 +64,7 @@ func testSpec(projectID, name string) folderserver.Spec {
 		}},
 		FolderEnv: "PIPER_MODEL_DIR", MountPath: "/piper/model",
 		Command: []string{"serve"}, Port: 8080,
-		Driver: manifest.DriverSpec{K8s: &manifest.DriverK8sSpec{Image: "model-server:latest", Namespace: "svc-ns"}},
+		Driver: manifest.ServiceDriverSpec{K8s: &manifest.ServiceK8sSpec{DriverK8sSpec: manifest.DriverK8sSpec{Image: "model-server:latest", Namespace: "svc-ns"}}},
 	}
 }
 

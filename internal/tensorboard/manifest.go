@@ -66,14 +66,19 @@ func (m *Manifest) validate() error {
 	if err := manifest.ValidatePrepare(m.Spec.Run.Prepare); err != nil {
 		return err
 	}
-	if err := m.Spec.Driver.K8s.RejectExposure(); err != nil {
-		return err
-	}
 	return m.Spec.Driver.K8s.Validate()
 }
 
 // server is what a driver runs. PIPER_LOG_DIR carries the folder.
 func (m *Manifest) server(projectID string, logs folderserver.Folder) folderserver.Spec {
+	driver := manifest.ServiceDriverSpec{
+		Placement: m.Spec.Driver.Placement,
+		Docker:    m.Spec.Driver.Docker,
+		Process:   m.Spec.Driver.Process,
+	}
+	if k8s := m.Spec.Driver.K8s; k8s != nil {
+		driver.K8s = &manifest.ServiceK8sSpec{DriverK8sSpec: *k8s}
+	}
 	return folderserver.Spec{
 		ProjectID: projectID,
 		Name:      m.Metadata.Name,
@@ -83,6 +88,6 @@ func (m *Manifest) server(projectID string, logs folderserver.Folder) folderserv
 		Prepare:   m.Spec.Run.Prepare,
 		Command:   m.Spec.Run.Command,
 		Options:   m.Spec.Options,
-		Driver:    m.Spec.Driver,
+		Driver:    driver,
 	}
 }

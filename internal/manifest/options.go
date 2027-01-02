@@ -1,21 +1,16 @@
 package manifest
 
-// SpecOptions holds settings common to a kind (or step) regardless of runtime.
-// All kinds use the same type; the scope of application differs per kind.
-//
-// Applied:
-//   - Pipeline step env: injected into the step process environment.
-//   - Notebook env: injected into the notebook server process/container.
-//   - Serving env: injected into the serving deployment process/container.
-//   - Pipeline step timeout: enforced by the runtime that runs the step
-//     (directruntime on baremetal and docker, the Job's
-//     activeDeadlineSeconds on k8s). Zero means unlimited.
-//
-// Not yet enforced:
-//   - Notebook/serving timeout: not applied to those kinds yet.
+// SpecOptions holds the settings of every kind, the same on every runtime.
 type SpecOptions struct {
-	Env     []EnvVar `yaml:"env,omitempty"     json:"env,omitempty"`
-	Timeout int      `yaml:"timeout,omitempty" json:"timeout,omitempty"` // seconds; 0 = unlimited. Pipeline steps only.
+	Env []EnvVar `yaml:"env,omitempty" json:"env,omitempty"`
+}
+
+// StepOptions is SpecOptions for a pipeline step, which ends and so can have a
+// time limit: the runtime that runs the step enforces it (directruntime on
+// baremetal and docker, the Job's activeDeadlineSeconds on k8s).
+type StepOptions struct {
+	SpecOptions `yaml:",inline"`
+	Timeout     int `yaml:"timeout,omitempty" json:"timeout,omitempty"` // seconds; 0 = unlimited
 }
 
 // EnvVar is a single environment variable. Exactly one of Value or ValueFrom must

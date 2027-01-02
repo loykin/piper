@@ -1,0 +1,2 @@
+# sh does not run a hook whose lines end in CRLF, which Git on Windows may write.
+/.githooks/* text eol=lf
